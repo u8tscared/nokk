@@ -5,7 +5,8 @@ import { Icon } from '../ui/icons.jsx';
 import { Button, IconButton, toast, Field, Avatar, confetti, Bump } from '../ui/ui.jsx';
 import { fitSector } from '../ui/MapView.jsx';
 import { buildStyle, tokens } from '../lib/mapstyle.js';
-import { data, addSector, position, currentSector } from '../lib/store.js';
+import { data, addSector, position, currentSector, reshapeSector, byDoor } from '../lib/store.js';
+import { mergeSectorDoors } from '../lib/place.js';
 import { fetchOverpass, processOsm } from '../lib/osm.js';
 import { planRoute } from '../lib/route.js';
 import { bbox, centroid, projector, sectorRings } from '../lib/geo.js';
@@ -22,7 +23,7 @@ const midpoints = (l) => (l.length > 2 ? l.map((q, j) => { const r = l[(j + 1) %
 
 export function openCreator(opts = {}) {
   closeAllSheets();
-  setTimeout(() => openSheet(({ close }) => <SectorCreator close={close} {...opts} />, { label: 'Nouveau secteur', class: 'creator-sheet', noFocus: true }), 30);
+  setTimeout(() => openSheet(({ close }) => <SectorCreator close={close} {...opts} />, { label: opts.edit ? 'Modifier le secteur' : 'Nouveau secteur', class: 'creator-sheet', noFocus: true }), 30);
 }
 
 function CountUp({ value, ms = 800 }) {
@@ -44,11 +45,11 @@ function CountUp({ value, ms = 800 }) {
 
 const STEPS = ['Fouiller le plan de la zone', 'Repérer les rues', 'Trouver les numéros', 'Calculer le parcours'];
 
-export function SectorCreator({ close, photo: initialPhoto }) {
+export function SectorCreator({ close, photo: initialPhoto, edit }) {
   const box = useRef();
   const mapRef = useRef();
   const [stage, setStage] = useState('draw'); // draw | dig | ready | error
-  const [points, setPoints] = useState([]);
+  const [points, setPoints] = useState(edit?.polygon || []);
   const [poly, setPoly] = useState(null);
   const [digStep, setDigStep] = useState(0);
   const [found, setFound] = useState({ streets: 0, doors: 0 });
@@ -58,12 +59,12 @@ export function SectorCreator({ close, photo: initialPhoto }) {
   const [showPhoto, setShowPhoto] = useState(!!initialPhoto);
   const [radius, setRadius] = useState(false);
   const n = data.value.sectors.length + 1;
-  const [name, setName] = useState(`Secteur ${n}`);
-  const [crew, setCrew] = useState(data.value.crew?.length ? data.value.crew : [data.value.meId].filter(Boolean));
+  const [name, setName] = useState(edit?.name || `Secteur ${n}`);
+  const [crew, setCrew] = useState(edit ? edit.assignees || [] : data.value.crew?.length ? data.value.crew : [data.value.meId].filter(Boolean));
   const abort = useRef();
   const pin = useRef(null);
   // Zones retirées (on n'y passe pas) et tracé au doigt.
-  const [holes, setHoles] = useState([]);
+  const [holes, setHoles] = useState(edit?.holes || []);
   const [holePts, setHolePts] = useState([]);
   const [mode, setMode] = useState('outer'); // outer | hole
   const [finger, setFinger] = useState(false);
@@ -72,7 +73,7 @@ export function SectorCreator({ close, photo: initialPhoto }) {
   const ptsRef = useRef(points); ptsRef.current = points;
   const holePtsRef = useRef(holePts); holePtsRef.current = holePts;
   const fingerRef = useRef(finger); fingerRef.current = finger;
-  const [whole, setWhole] = useState(false); // contour posé d'un coup (doigt ou photo) : « Effacer » plutôt que « Retirer »
+  const [whole, setWhole] = useState(!!edit); // contour posé d'un coup (doigt ou photo) : « Effacer » plutôt que « Retirer »
   const strokeEnd = useRef(0);
   const [auto, setAuto] = useState(null); // null | { step } | { done, found, missing, city } | { error }
   const autoCtrl = useRef(null);
@@ -123,9 +124,9 @@ export function SectorCreator({ close, photo: initialPhoto }) {
     const t = tokens();
     const cur = currentSector.value;
     const pos = position.value?.p;
-    const center = pos || (cur?.polygon?.length ? centroid(cur.polygon) : [2.35, 46.6]);
+    const center = edit ? centroid(edit.polygon) : pos || (cur?.polygon?.length ? centroid(cur.polygon) : [2.35, 46.6]);
     const map = new maplibregl.Map({
-      container: box.current, style: buildStyle(t, { names: true }), center, zoom: pos ? 16.2 : cur ? 15 : 5,
+      container: box.current, style: buildStyle(t, { names: true }), center, zoom: edit ? 16 : pos ? 16.2 : cur ? 15 : 5,
       attributionControl: false, pitchWithRotate: false, dragRotate: false, touchPitch: false, maxZoom: 19.5, fadeDuration: 120,
     });
     mapRef.current = map;
@@ -134,7 +135,7 @@ export function SectorCreator({ close, photo: initialPhoto }) {
     map.touchZoomRotate.disableRotation();
     map.on('error', () => {});
     map.on('style.load', () => {
-      const others = fc(data.value.sectors.filter((s) => s.polygon?.length > 2).map((s) => ({ type: 'Feature', properties: { name: s.name }, geometry: { type: 'Polygon', coordinates: [[...s.polygon, s.polygon[0]]] } })));
+      const others = fc(data.value.sectors.filter((s) => s.polygon?.length > 2 && s.id !== edit?.id).map((s) => ({ type: 'Feature', properties: { name: s.name }, geometry: { type: 'Polygon', coordinates: [[...s.polygon, s.polygon[0]]] } })));
       map.addSource('others', { type: 'geojson', data: others });
       for (const k of ['draw', 'fstreets', 'fdoors', 'fnew', 'froute', 'mask']) map.addSource(k, { type: 'geojson', data: fc([]) });
       map.addLayer({ id: 'mask', type: 'fill', source: 'mask', paint: { 'fill-color': t.ink, 'fill-opacity': 0.42, 'fill-opacity-transition': { duration: 600 } } });
@@ -221,7 +222,8 @@ export function SectorCreator({ close, photo: initialPhoto }) {
     };
     map.on('moveend', loadNums);
     map.once('load', loadNums);
-    if (!pos) startGeo({ ask: false }).then(() => { const p = position.value?.p; if (p && stageRef.current === 'draw') map.easeTo({ center: p, zoom: 16.2 }); }).catch(() => {});
+    if (edit) map.once('load', () => { const b = bbox(edit.polygon); map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 150, bottom: 170, left: 40, right: 40 }, duration: 0, maxZoom: 17.5 }); });
+    if (!pos && !edit) startGeo({ ask: false }).then(() => { const p = position.value?.p; if (p && stageRef.current === 'draw') map.easeTo({ center: p, zoom: 16.2 }); }).catch(() => {});
     return () => { clearTimeout(hnT); hn.stop(); pin.current?.remove(); abort.current?.abort(); map.remove(); mapRef.current = null; window.__nokkCreatorMap = null; };
   }, []);
 
@@ -414,7 +416,27 @@ export function SectorCreator({ close, photo: initialPhoto }) {
     feel('tap');
   }
 
+  // Nouveau tracé d'un secteur existant : on garde les portes déjà saisies.
+  function mergePreview(r) {
+    if (!edit) return null;
+    const oldDoors = data.value.doors.filter((d) => d.sectorId === edit.id);
+    if (!r) return { doors: oldDoors, added: 0, removed: 0 };
+    const visited = new Set(oldDoors.filter((d) => (byDoor.value.get(d.id) || []).length).map((d) => d.id));
+    return mergeSectorDoors({ sectorId: edit.id, oldDoors, found: r.doors, polygon: poly, holes, visited });
+  }
+  function save() {
+    const r = result;
+    const m = mergePreview(r);
+    const undo = reshapeSector(edit.id, { name: name.trim() || edit.name, polygon: poly, holes: holes.length ? holes : undefined, assignees: crew, ...(r ? { streets: r.streets, network: r.network } : {}) }, m.doors);
+    feel('done');
+    toast(`${name.trim() || edit.name} modifié${m.added ? ` · ${m.added} porte${m.added > 1 ? 's' : ''} en plus` : ''}${m.removed ? ` · ${m.removed} en moins` : ''}`, { undo });
+    closeAllSheets();
+    go('carte');
+    setTimeout(() => fitSector(data.value.sectors.find((x) => x.id === edit.id)), 350);
+  }
+
   function create() {
+    if (edit) { save(); return; }
     const r = result || { streets: [], network: [], doors: [] };
     const area = r.streets.length ? [...r.doors.reduce((m, d) => m.set(d.street, (m.get(d.street) || 0) + 1), new Map()).entries()].sort((a, b) => b[1] - a[1])[0]?.[0] : '';
     const s = addSector({
@@ -501,7 +523,7 @@ export function SectorCreator({ close, photo: initialPhoto }) {
             ) : (
               <div class="creator-hint">
                 <Icon name="draw" />
-                <span>{pts < 3 ? <>Touchez la carte pour poser les coins de votre zone · <b>{pts}/3</b></> : <>Glissez un point pour l'ajuster, ou <b>Terminer</b></>}</span>
+                <span>{edit && pts > 2 ? <>Glissez les points pour corriger le tracé de <b>{edit.name}</b>, puis <b>Terminer</b></> : pts < 3 ? <>Touchez la carte pour poser les coins de votre zone · <b>{pts}/3</b></> : <>Glissez un point pour l'ajuster, ou <b>Terminer</b></>}</span>
               </div>
             )}
           </div>
@@ -532,7 +554,7 @@ export function SectorCreator({ close, photo: initialPhoto }) {
                 {holes.length > 0 && <button class="chip" data-testid="undo-hole" onClick={() => setHoles(holes.slice(0, -1))}><Icon name="repeat" size={18} /> Remettre la zone retirée{holes.length > 1 ? ` (${holes.length})` : ''}</button>}
                 <button class="chip" onClick={() => setRadius(true)}><Icon name="locate" size={18} /> Autour de moi</button>
                 <label class="chip" for="cphoto"><Icon name="photo" size={18} /> Photo du plan</label>
-                <button class="chip" onClick={async () => { close(); const { openImportList } = await import('./SectorNew.jsx'); setTimeout(openImportList, 320); }}><Icon name="list" size={18} /> Liste d'adresses</button>
+                {!edit && <button class="chip" onClick={async () => { close(); const { openImportList } = await import('./SectorNew.jsx'); setTimeout(openImportList, 320); }}><Icon name="list" size={18} /> Liste d'adresses</button>}
               </>
             )}
             <input id="cphoto" type="file" accept="image/*" hidden onChange={async (e) => {
@@ -583,7 +605,7 @@ export function SectorCreator({ close, photo: initialPhoto }) {
                 </div>
               ) : (
                 <>
-                  <div class="hrow between"><h2>C'est trouvé</h2><span class="hrow"><button class="link-btn" onClick={adjust} data-testid="adjust">Ajuster le contour</button><button class="link-btn" onClick={redraw}>Retracer</button></span></div>
+                  <div class="hrow between"><h2>{edit ? 'Nouveau tracé' : "C'est trouvé"}</h2><span class="hrow"><button class="link-btn" onClick={adjust} data-testid="adjust">Ajuster le contour</button><button class="link-btn" onClick={redraw}>Retracer</button></span></div>
                   <div class="found">
                     <div><div class="big-num"><CountUp value={result.doors.length} /></div><div class="tiny muted">portes</div></div>
                     <div><div class="big-num"><CountUp value={units} /></div><div class="tiny muted">logements{buildings ? ` · ${buildings} imm.` : ''}</div></div>
@@ -607,19 +629,20 @@ export function SectorCreator({ close, photo: initialPhoto }) {
                   </div>
                 </div>
               )}
-              {stage === 'ready' && <Button kind="full" sound="" onClick={create} data-testid="create-sector">Créer le secteur</Button>}
+              {stage === 'ready' && edit && (() => { const m = mergePreview(result); const kept = m.doors.length - m.added; return <p class="small muted" data-testid="reshape-summary">{kept} porte{kept > 1 ? 's' : ''} gardée{kept > 1 ? 's' : ''} avec leurs passages{m.added ? `, ${m.added} nouvelle${m.added > 1 ? 's' : ''}` : ''}{m.removed ? `, ${m.removed} retirée${m.removed > 1 ? 's' : ''} (hors du tracé, jamais visitée${m.removed > 1 ? 's' : ''})` : ''}.</p>; })()}
+              {stage === 'ready' && <Button kind="full" sound="" onClick={create} data-testid="create-sector">{edit ? 'Enregistrer le nouveau tracé' : 'Créer le secteur'}</Button>}
             </>
           )}
           {stage === 'error' && (
             <>
               <h2>Petit souci de réseau</h2>
-              <p class="small muted">Impossible de récupérer les adresses pour l'instant. Réessayez, ou créez le secteur et ajoutez les portes à la main.</p>
+              <p class="small muted">{edit ? "Impossible de chercher les nouvelles adresses pour l'instant. Réessayez, ou enregistrez le tracé en gardant les portes actuelles." : "Impossible de récupérer les adresses pour l'instant. Réessayez, ou créez le secteur et ajoutez les portes à la main."}</p>
               <Field id="sname" label="Nom du secteur">
                 <input id="sname" class="input" value={name} onInput={(e) => setName(e.currentTarget.value)} {...inputKinds.text} enterKeyHint="done" />
               </Field>
               <div class="stack s8">
                 <Button kind="full" icon="repeat" onClick={() => dig(poly)}>Réessayer</Button>
-                <Button kind="soft full" onClick={create} data-testid="create-sector">Créer sans les adresses</Button>
+                <Button kind="soft full" onClick={create} data-testid="create-sector">{edit ? 'Enregistrer le tracé, garder les portes' : 'Créer sans les adresses'}</Button>
                 <button class="link-btn center" onClick={adjust}>Ajuster le contour</button>
                 <button class="link-btn center" onClick={redraw}>Retracer la zone</button>
               </div>

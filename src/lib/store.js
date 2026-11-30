@@ -132,6 +132,9 @@ export function addDoor(door) {
   setData((d) => ({ ...d, doors: [...d.doors, nd] }));
   return nd;
 }
+export function removeDoor(id) {
+  setData((d) => ({ ...d, doors: d.doors.filter((x) => x.id !== id) }));
+}
 export function setCurrentSector(id) {
   setData((d) => ({ ...d, currentSectorId: id }));
 }
@@ -144,6 +147,16 @@ export function addSector(sector, doors) {
 }
 export function updateSector(id, patch) {
   setData((d) => ({ ...d, sectors: d.sectors.map((s) => (s.id === id ? { ...s, ...patch } : s)) }));
+}
+// Nouveau tracé d'un secteur : son contour change et ses portes sont remplacées par la liste fusionnée.
+export function reshapeSector(id, patch, doors) {
+  const snapshot = data.value;
+  setData((d) => ({
+    ...d,
+    sectors: d.sectors.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+    doors: [...d.doors.filter((x) => x.sectorId !== id), ...doors],
+  }));
+  return () => setData(() => snapshot);
 }
 export function removeSector(id) {
   const snapshot = data.value;
