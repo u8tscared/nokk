@@ -14,6 +14,8 @@ import { inputKinds } from '../lib/keyboard.js';
 import { openSheet } from '../lib/nav.js';
 import { startGeo } from '../lib/geoloc.js';
 import { nextCard } from '../lib/callbacks.js';
+import { openPlacePicker } from './PlacePicker.jsx';
+import { snapToStreet } from '../lib/place.js';
 
 const QUICK = [500, 1000, 1500, 2000, 3000, 5000];
 const walk = (m) => Math.max(1, Math.round(m / 75));
@@ -619,6 +621,19 @@ function NextPicker({ from, leaving, onGo, onMap, onBack, close }) {
   );
 }
 
+// Déplacer le point d'une porte : la carte s'ouvre sur sa place actuelle, on glisse jusqu'au bon endroit.
+export function moveDoor(door) {
+  const sector = data.value.sectors.find((x) => x.id === door.sectorId);
+  const before = { p: door.p, snap: door.snap, line: door.line, along: door.along, moved: door.moved };
+  openPlacePicker({
+    sector, label: `${door.num} ${door.street}`, at: door.p, doorId: door.id, confirm: 'Mettre la porte ici',
+    onPick: (p) => {
+      updateDoor(door.id, { ...snapToStreet(sector, door.street, p), moved: true });
+      toast(`${door.num} ${door.street} déplacé`, { undo: () => updateDoor(door.id, before) });
+    },
+  });
+}
+
 export function editDoor(door) {
   openSheet(({ close }) => <EditDoor door={door} close={close} />, { label: 'Modifier la porte' });
 }
@@ -686,6 +701,9 @@ function EditDoor({ door, close }) {
       {flats > 1 && <div class="field"><label class="label" for="eflats">Logements</label><FlatsInput value={flats} onChange={setFlats} /></div>}
       <Field id="ecode" label="Digicode"><input id="ecode" class="input" value={code} onInput={(e) => setCode(e.currentTarget.value)} {...inputKinds.text} /></Field>
       <Field id="enotes" label="Note (chien, horaires…)"><input id="enotes" class="input" value={notes} onInput={(e) => setNotes(e.currentTarget.value)} enterKeyHint="done" /></Field>
+      <button type="button" class="row card move-door" onClick={() => { feel('tap'); close(); setTimeout(() => moveDoor(door), 300); }} data-testid="move-door">
+        <Icon name="target" /><span class="grow"><span class="t">Déplacer sur la carte</span><span class="s">Si le point n'est pas au bon endroit</span></span><Icon name="arrowR" size={18} />
+      </button>
       <div class="sticky-action"><Button kind="full" type="submit" sound="">Enregistrer</Button></div>
     </form>
   );

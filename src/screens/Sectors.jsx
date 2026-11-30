@@ -1,7 +1,11 @@
 import { useState } from 'preact/hooks';
 import { Icon } from '../ui/icons.jsx';
 import { Button, IconButton, Progress, Avatar, Empty, toast, Field, DotIcon } from '../ui/ui.jsx';
-import { data, byDoor, doorsBySector, setCurrentSector, memberById, removeSector, updateSector, addDoor, role, position, demo } from '../lib/store.js';
+import { data, byDoor, doorsBySector, setCurrentSector, memberById, removeSector, updateSector, addDoor, removeDoor, role, position, demo } from '../lib/store.js';
+import { snapToStreet } from '../lib/place.js';
+import { openPlacePicker } from './PlacePicker.jsx';
+import { startGeo } from '../lib/geoloc.js';
+import { openCreator } from './SectorCreator.jsx';
 import { sectorStats, formatEuro, totals, doorState, isDone } from '../lib/model.js';
 import { openSheet, go } from '../lib/nav.js';
 import { feel } from '../lib/feedback.js';
@@ -94,7 +98,12 @@ function SectorOptions({ s, close }) {
         <div class="field"><span class="label">Photo du plan</span><img class="plan-thumb" src={s.photos[0]} alt={'Plan du ' + s.name} /></div>
       )}
       <div class="list card tight">
-        <button class="row" onClick={() => { close(); setTimeout(() => openSheet(({ close: c }) => <AddDoor s={s} close={c} />, { label: 'Ajouter une porte' }), 300); }}>
+        {s.polygon?.length > 2 && (
+          <button class="row" onClick={() => { close(); setTimeout(() => openCreator({ edit: s }), 300); }} data-testid="sector-reshape">
+            <DotIcon icon="draw" sm tone="info" /><span class="grow"><span class="t">Modifier le tracé du secteur</span><span class="s">Les portes déjà faites sont gardées</span></span>
+          </button>
+        )}
+        <button class="row" onClick={() => { close(); setTimeout(() => openSheet(({ close: c }) => <AddDoor s={s} close={c} />, { label: 'Ajouter une porte' }), 300); }} data-testid="add-door">
           <DotIcon icon="plus" sm /><span class="grow t">Ajouter une porte oubliée</span>
         </button>
         <label class="row" for={'ph-' + s.id}>
@@ -175,23 +184,43 @@ function shareSector(s) {
   shareFile(`nokk-${s.name.toLowerCase().replace(/\W+/g, '-')}.nokk.json`, JSON.stringify(payload), 'application/json', `${s.name} · Nokk`);
 }
 
+export function openAddDoor(s) {
+  openSheet(({ close }) => <AddDoor s={s} close={close} />, { label: 'Ajouter une porte' });
+}
+
 function AddDoor({ s, close }) {
   const streets = [...new Set((doorsBySector.value.get(s.id) || []).map((d) => d.street))].sort((a, b) => a.localeCompare(b, 'fr'));
   const [street, setStreet] = useState(streets[0] || '');
   const [num, setNum] = useState('');
   const [flats, setFlats] = useState(1);
+  const [locating, setLocating] = useState(false);
+  const ok = () => {
+    if (!num.trim() || !street.trim()) { toast('Il manque le numéro ou la rue', { error: true }); return false; }
+    return true;
+  };
+  const put = (p) => {
+    const d = addDoor({ sectorId: s.id, street: street.trim(), num: num.trim(), flats, ...snapToStreet(s, street.trim(), p), moved: true });
+    feel('ok');
+    toast(`${d.num} ${d.street} ajouté`, { undo: () => removeDoor(d.id) });
+  };
+  // Par défaut on choisit l'endroit sur la carte : on n'est pas toujours devant la porte.
+  const pick = () => {
+    if (!ok()) return;
+    const label = `${num.trim()} ${street.trim()}`;
+    close();
+    setTimeout(() => openPlacePicker({ sector: s, label, near: mapInstance && mapInstance.getZoom() > 15 ? mapInstance.getCenter().toArray() : undefined, onPick: put, confirm: 'Ajouter ici' }), 300);
+  };
+  const here = async () => {
+    if (!ok()) return;
+    let p = position.value && Date.now() - (position.value.ts || 0) < 60000 ? position.value.p : null;
+    if (!p) { setLocating(true); const on = await startGeo(); setLocating(false); p = on ? position.value?.p : null; }
+    if (!p) { toast('Position introuvable : choisissez l\'endroit sur la carte', { error: true }); return; }
+    put(p);
+    close();
+  };
   return (
-    <form class="stack" onSubmit={(e) => {
-      e.preventDefault();
-      if (!num.trim() || !street.trim()) { toast('Il manque le numéro ou la rue', { error: true }); return; }
-      const c = position.value?.p || (mapInstance ? mapInstance.getCenter().toArray() : s.polygon[0]);
-      const d = addDoor({ sectorId: s.id, street: street.trim(), num: num.trim(), p: c, snap: c, line: 0, along: 0, flats });
-      feel('ok');
-      toast(`${d.num} ${d.street} ajouté`);
-      close();
-    }}>
+    <form class="stack" onSubmit={(e) => { e.preventDefault(); pick(); }}>
       <div class="sheet-head"><h2>Ajouter une porte</h2></div>
-      <p class="small muted">Elle sera placée {position.value ? 'à votre position' : 'au centre de la carte'}.</p>
       <Field id="anum" label="Numéro"><input id="anum" class="input" value={num} onInput={(e) => setNum(e.currentTarget.value)} {...inputKinds.text} placeholder="Ex. 14 bis" /></Field>
       <Field id="astreet" label="Rue">
         <input id="astreet" class="input" list="streets-dl" value={street} onInput={(e) => setStreet(e.currentTarget.value)} {...inputKinds.name} />
@@ -200,7 +229,10 @@ function AddDoor({ s, close }) {
       <div class="field"><span class="label">Logements</span>
         <div class="seg">{[1, 2, 6, 12, 24].map((n) => <button type="button" key={n} aria-pressed={flats === n ? 'true' : 'false'} onClick={() => setFlats(n)}>{n === 1 ? 'Maison' : n}</button>)}</div>
       </div>
-      <div class="sticky-action"><Button kind="full" type="submit" sound="">Ajouter</Button></div>
+      <div class="sticky-action stack s8">
+        <Button kind="full" type="submit" icon="target" sound="" data-testid="add-door-pick">Choisir l'endroit sur la carte</Button>
+        <Button kind="soft full" type="button" icon="locate" sound="" disabled={locating} onClick={here} data-testid="add-door-here">{locating ? 'Je cherche votre position…' : 'C\'est ici, là où je suis'}</Button>
+      </div>
     </form>
   );
 }

@@ -15,6 +15,7 @@ import { DrawBar } from './SectorNew.jsx';
 import { CallbacksBar } from './Repasser.jsx';
 import { TourBar } from './Tour.jsx';
 import { activeSession } from '../lib/sessions.js';
+import { openAddDoor } from './Sectors.jsx';
 
 export function locate() {
   if (geoState.value === 'on' && position.value) {
@@ -56,6 +57,9 @@ function SectorPicker({ close }) {
           );
         })}
       </div>
+      {currentSector.value && (
+        <Button kind="soft full" icon="door" onClick={() => { const s = currentSector.value; close(); setTimeout(() => openAddDoor(s), 300); }} data-testid="map-add-door">Ajouter une porte dans {currentSector.value.name}</Button>
+      )}
       <Button kind="soft full" icon="plus" onClick={() => { close(); setTimeout(() => go('secteurs'), 50); }}>Nouveau secteur</Button>
     </div>
   );
