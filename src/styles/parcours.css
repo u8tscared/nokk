@@ -243,3 +243,9 @@
 @media (prefers-reduced-motion: reduce) {
   .pm-touch::before, .pm-touch i, .ig-arrow span, .in-icon > i, .ia .ia-hand, .ia .ia-scan, .pc-diploma .pc-badge::after, .ig-timer { animation: none; }
 }
+
+/* Rappel à chaque visite tant que Nokk n'est pas sur l'écran d'accueil */
+.ig-remind { gap: 14px; }
+.ig-remind-head { display: flex; gap: 12px; align-items: flex-start; }
+.ig-remind-head .ig-title { font-size: 21px; }
+.ig-remind-head p { margin: 6px 0 0; }
