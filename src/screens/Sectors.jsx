@@ -6,7 +6,7 @@ import { snapToStreet } from '../lib/place.js';
 import { openPlacePicker } from './PlacePicker.jsx';
 import { startGeo } from '../lib/geoloc.js';
 import { openCreator } from './SectorCreator.jsx';
-import { sectorStats, formatEuro, totals, doorState, isDone } from '../lib/model.js';
+import { sectorStats, formatEuro, totals, doorState, isDone, absentsLabel } from '../lib/model.js';
 import { openSheet, go } from '../lib/nav.js';
 import { feel } from '../lib/feedback.js';
 import { fitSector, mapInstance } from '../ui/MapView.jsx';
@@ -57,7 +57,7 @@ function SectorCard({ s }) {
       </button>
       {st.repasse > 0 && (
         <button type="button" class="sector-repasse" onClick={() => { feel('tap'); setCurrentSector(s.id); repasserMode.value = true; go('carte'); setTimeout(() => fitSector(s), 200); }} data-testid={'repasse-' + s.id}>
-          <Icon name="repeat" size={18} /> Repasser chez les absents · {st.repasse}
+          <Icon name="repeat" size={18} /> Repasser chez les absents · {absentsLabel(st)}
         </button>
       )}
       <IconButton icon="more" label={'Options du ' + s.name} class="flat sector-more" onClick={() => openSheet(({ close }) => <SectorOptions s={s} close={close} />, { label: s.name })} />

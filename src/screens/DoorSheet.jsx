@@ -1,9 +1,9 @@
 import { useState, useRef, useEffect } from 'preact/hooks';
 import { Icon } from '../ui/icons.jsx';
 import { Button, IconButton, Seg, NumPad, toast, confetti, Bump, Field, shake } from '../ui/ui.jsx';
-import { data, byDoor, addVisit, removeVisit, updateDoor, position, geoState, addResident, updateResident } from '../lib/store.js';
+import { data, byDoor, addVisit, removeVisit, updateDoor, position, geoState, addResident, updateResident, deleteDoor } from '../lib/store.js';
 import { doorState, formatEuro, suggestAmount, revisitHint, RESULTS, METHODS, unitsOf, nextUnit, prevUnit, flatsOf } from '../lib/model.js';
-import { doorAfter, stats, whereNext, startGuide, repasserMode } from '../lib/tour.js';
+import { doorAfter, stats, whereNext, startGuide, repasserMode, postpone } from '../lib/tour.js';
 import { residentStates, nextResident, makeResident, floorShort, residentLabel, passCount } from '../lib/residents.js';
 import { BuildingHead, ResidentsPanel, MailboxCta, FloorPicker, PhotoFirst, openResidents } from './Building.jsx';
 import { openVisitEdit } from './VisitEdit.jsx';
@@ -11,7 +11,7 @@ import { formatDistance } from '../lib/geo.js';
 import { flyTo } from '../ui/MapView.jsx';
 import { feel } from '../lib/feedback.js';
 import { inputKinds } from '../lib/keyboard.js';
-import { openSheet } from '../lib/nav.js';
+import { openSheet, closeAllSheets } from '../lib/nav.js';
 import { startGeo } from '../lib/geoloc.js';
 import { nextCard } from '../lib/callbacks.js';
 import { openPlacePicker } from './PlacePicker.jsx';
@@ -256,6 +256,8 @@ export function DoorSheet({ doorId: initialId, close, start }) {
 
   function leaveBuilding() {
     feel('tap');
+    // Pas fini : on y reviendra, mais Nokk ne le propose plus en premier.
+    if (!st?.closed) postpone(door.id);
     setLeaving({ door, done: false });
     go('pick', 'fwd');
   }
@@ -374,9 +376,10 @@ export function DoorSheet({ doorId: initialId, close, start }) {
             <div class="building-actions nm-hide">
               <Button kind="soft full" icon="swap" onClick={leaveBuilding} data-testid="leave-building">Changer de bâtiment</Button>
               <div class="building-links">
-                <button class="link-btn" onClick={closeBuilding} data-testid="close-building"><Icon name="flag" size={18} /> Immeuble fini</button>
+                <button class="link-btn" onClick={closeBuilding} data-testid="close-building"><Icon name="flag" size={18} /> Immeuble terminé</button>
                 <button class="link-btn" onClick={() => editDoor(door)} data-testid="edit-building"><Icon name="pencil" size={18} /> Modifier</button>
               </div>
+              <p class="tiny muted building-help" data-testid="building-help"><b>Changer de bâtiment</b> : pas fini, on y reviendra à la fin. <b>Immeuble terminé</b> : tout le monde est vu, même s'il y a moins de logements que prévu ; les absents restent pour les repasses.</p>
             </div>
           ) : (
             <div class="door-tools3 nm-hide">
@@ -704,8 +707,36 @@ function EditDoor({ door, close }) {
       <button type="button" class="row card move-door" onClick={() => { feel('tap'); close(); setTimeout(() => moveDoor(door), 300); }} data-testid="move-door">
         <Icon name="target" /><span class="grow"><span class="t">Déplacer sur la carte</span><span class="s">Si le point n'est pas au bon endroit</span></span><Icon name="arrowR" size={18} />
       </button>
+      <DeleteDoor door={door} close={close} />
       <div class="sticky-action"><Button kind="full" type="submit" sound="">Enregistrer</Button></div>
     </form>
+  );
+}
+
+// Supprimer un bâtiment ou une maison du secteur (créé par erreur, en double…).
+function DeleteDoor({ door, close }) {
+  const [ask, setAsk] = useState(false);
+  const visits = data.value.visits.filter((v) => v.doorId === door.id && !v.closed);
+  const gifts = visits.filter((v) => v.result === 'donne').length;
+  const what = door.flats > 1 ? 'ce bâtiment' : 'cette porte';
+  function run(withVisits) {
+    const undo = deleteDoor(door.id, { withVisits });
+    feel('tap');
+    closeAllSheets();
+    toast(`${door.num} ${door.street} supprimé${withVisits && visits.length ? ` avec ${visits.length} passage${visits.length > 1 ? 's' : ''}` : ''}`, { undo });
+  }
+  if (!ask) return <button type="button" class="link-btn danger center" onClick={() => { feel('tap'); setAsk(true); }} data-testid="delete-door"><Icon name="trash" size={18} /> Supprimer {what} du secteur</button>;
+  return (
+    <div class="card stack s8" data-testid="delete-door-ask">
+      <div class="small"><b>Supprimer {door.num} {door.street} ?</b> {visits.length ? `Il y a ${visits.length} passage${visits.length > 1 ? 's' : ''} saisi${visits.length > 1 ? 's' : ''} ici${gifts ? `, dont ${gifts} don${gifts > 1 ? 's' : ''}` : ''}.` : 'Aucun passage saisi ici.'}</div>
+      {visits.length ? (
+        <>
+          <Button kind="soft full" type="button" sound="" onClick={() => run(false)} data-testid="delete-door-keep">Supprimer, garder les passages{gifts ? ' (et l\'argent)' : ''} dans les comptes</Button>
+          <Button kind="danger full" type="button" sound="" onClick={() => run(true)} data-testid="delete-door-all">Supprimer aussi les {visits.length} passages</Button>
+        </>
+      ) : <Button kind="danger full" type="button" sound="" onClick={() => run(false)} data-testid="delete-door-all">Supprimer</Button>}
+      <button type="button" class="link-btn center" onClick={() => setAsk(false)}>Annuler</button>
+    </div>
   );
 }
 

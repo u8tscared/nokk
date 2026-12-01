@@ -63,17 +63,27 @@ export function doorState(door, list = []) {
   return { state: last.result, passes, amount, last };
 }
 
+// Texte du compteur des absents : les personnes, et les adresses quand ce n'est pas pareil.
+export function absentsLabel(st) {
+  const n = st.absents ?? st.repasse ?? 0;
+  const a = st.repasse ?? n;
+  return n === a ? String(n) : `${n} (${a} adresse${a > 1 ? 's' : ''})`;
+}
+
 // Nombre de logements : celui de la porte, ou plus si l'on a noté plus d'habitants.
 export const flatsOf = (door) => Math.max(door?.flats || 1, door?.residents?.length || 0);
 
 export const isDone = (s) => s === 'donne' || s === 'refus' || s === 'deja';
 
 export function sectorStats(doors, byDoor) {
-  const out = { total: doors.length, done: 0, donne: 0, absent: 0, refus: 0, deja: 0, todo: 0, partiel: 0, amount: 0, repasse: 0 };
+  // repasse : adresses où il reste au moins un absent. absents : personnes à revoir
+  // (une maison compte 1, un immeuble compte chacun de ses logements absents).
+  const out = { total: doors.length, done: 0, donne: 0, absent: 0, refus: 0, deja: 0, todo: 0, partiel: 0, amount: 0, repasse: 0, absents: 0 };
   for (const d of doors) {
     const st = doorState(d, byDoor.get(d.id));
     out[st.state] = (out[st.state] || 0) + 1;
     if (st.state === 'absent' || st.absents > 0) out.repasse++;
+    out.absents += st.state === 'absent' ? 1 : st.absents || 0;
     if (isDone(st.state)) out.done++;
     out.amount += st.amount;
   }
@@ -103,6 +113,8 @@ export function streetState(doors, byDoor, now = Date.now(), meId = null) {
 export function totals(visits) {
   const t = { amount: 0, count: 0, calendars: 0, especes: 0, carte: 0, cheque: 0, absent: 0, refus: 0, deja: 0, donne: 0, nbCheques: 0 };
   for (const v of visits) {
+    // « Immeuble terminé » est une ligne de clôture, pas une personne absente.
+    if (v.closed) continue;
     t[v.result] = (t[v.result] || 0) + 1;
     if (v.result !== 'donne') continue;
     t.amount += v.amount || 0;

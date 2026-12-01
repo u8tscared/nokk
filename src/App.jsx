@@ -8,6 +8,7 @@ import { MapScreen, quickLog } from './screens/MapScreen.jsx';
 import { SectorsScreen } from './screens/Sectors.jsx';
 import { CaisseScreen, ComptesScreen, JournalScreen, ExportsScreen, PageStatus } from './screens/Money.jsx';
 import { TeamScreen } from './screens/Team.jsx';
+import { StatsScreen } from './screens/Stats.jsx';
 import { SettingsScreen, FormationScreen, MoreScreen } from './screens/Settings.jsx';
 import { Login, Onboarding, WhoAmI, SaveGate } from './screens/Welcome.jsx';
 import { TeamChoice, AccountBusy, AccountFailed } from './screens/Account.jsx';
@@ -25,6 +26,7 @@ const PAGES = {
   caisse: CaisseScreen,
   comptes: ComptesScreen,
   journal: JournalScreen,
+  stats: StatsScreen,
   exports: ExportsScreen,
   equipe: TeamScreen,
   reglages: SettingsScreen,

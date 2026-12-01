@@ -5,7 +5,7 @@ import { MapView, follow, showRoute, fitSector, flyTo, fitLine, drawing, mapRead
 import { dist } from '../lib/geo.js';
 import { data, currentSector, position, geoState, setCurrentSector, memberById, doorsBySector, byDoor } from '../lib/store.js';
 import { stats, tonight, nextDoor, route, distanceToNext, repasserMode, streetSummary, doorAtPosition, guide, guidePath, stopGuide } from '../lib/tour.js';
-import { formatEuro, totals, sectorStats } from '../lib/model.js';
+import { formatEuro, totals, sectorStats, absentsLabel } from '../lib/model.js';
 import { formatDistance } from '../lib/geo.js';
 import { startGeo } from '../lib/geoloc.js';
 import { openDoor } from './DoorSheet.jsx';
@@ -99,7 +99,7 @@ function Summary({ wide }) {
             <Icon name="route" size={18} /> Tournée<small>{s.todo + (s.partiel || 0)} à faire</small>
           </button>
           <button type="button" class="rep" aria-pressed={repasserMode.value ? 'true' : 'false'} onClick={() => { feel('tick'); repasserMode.value = true; }} data-testid="mode-repasse">
-            <Icon name="repeat" size={18} /> Repasses<small>{s.repasse} avec absents</small>
+            <Icon name="repeat" size={18} /> Repasses<small>{s.absents} absent{s.absents > 1 ? 's' : ''}{s.absents !== s.repasse ? ` · ${s.repasse} adr.` : ''}</small>
           </button>
         </div>
       )}
@@ -107,7 +107,7 @@ function Summary({ wide }) {
       <Progress parts={parts} label={`${s.done} portes faites sur ${s.total}`} />
       <div class="legend">
         <span><i style={{ background: 'var(--st-done)' }} />Donné {s.donne}</span>
-        <span><i style={{ background: 'var(--st-repasser)' }} />À repasser {s.repasse}</span>
+        <span><i style={{ background: 'var(--st-repasser)' }} />Absents {absentsLabel(s)}</span>
         <span><i style={{ background: 'var(--muted)' }} />Refus {s.refus}</span>
       </div>
       {n ? (
@@ -122,7 +122,7 @@ function Summary({ wide }) {
       ) : repasserMode.value ? (
         <Button kind="soft full" icon="check" onClick={() => { repasserMode.value = false; }} data-testid="repasse-done">Plus personne à revoir · retour à la tournée</Button>
       ) : s.repasse > 0 ? (
-        <Button kind="ink full" icon="repeat" onClick={() => { repasserMode.value = true; }}>Repasser chez les absents · {s.repasse}</Button>
+        <Button kind="ink full" icon="repeat" onClick={() => { repasserMode.value = true; }}>Repasser chez les absents · {absentsLabel(s)}</Button>
       ) : sector ? (
         <Button kind="ink full" icon="sectors" onClick={() => openSheet(({ close }) => <SectorPicker close={close} />, { label: 'Changer de secteur' })}>Secteur terminé · en choisir un autre</Button>
       ) : null}

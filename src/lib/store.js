@@ -135,6 +135,16 @@ export function addDoor(door) {
 export function removeDoor(id) {
   setData((d) => ({ ...d, doors: d.doors.filter((x) => x.id !== id) }));
 }
+// Supprimer un bâtiment (ou une maison) d'un secteur, avec ou sans ses passages. Renvoie de quoi annuler.
+export function deleteDoor(id, { withVisits = false } = {}) {
+  const d0 = data.peek();
+  const door = d0.doors.find((x) => x.id === id);
+  if (!door) return () => {};
+  const gone = withVisits ? d0.visits.filter((v) => v.doorId === id) : [];
+  const goneIds = new Set(gone.map((v) => v.id));
+  setData((d) => ({ ...d, doors: d.doors.filter((x) => x.id !== id), visits: goneIds.size ? d.visits.filter((v) => !goneIds.has(v.id)) : d.visits }));
+  return () => setData((d) => ({ ...d, doors: d.doors.some((x) => x.id === id) ? d.doors : [...d.doors, door], visits: [...d.visits, ...gone.filter((v) => !d.visits.some((x) => x.id === v.id))].sort((a, b) => a.ts - b.ts) }));
+}
 export function setCurrentSector(id) {
   setData((d) => ({ ...d, currentSectorId: id }));
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { MENU, menuFor, tabsFor, moreFor, allowed } from '../../src/lib/nav.js';
 import { LESSONS } from '../../src/lib/lessons.js';
-import { doorState, totals, countCash, reconcile, suggestAmount, formatEuro, streetState, indexVisits } from '../../src/lib/model.js';
+import { doorState, totals, countCash, reconcile, suggestAmount, formatEuro, streetState, indexVisits, sectorStats, absentsLabel } from '../../src/lib/model.js';
 import { pocket, breakdown, csv } from '../../src/lib/compta.js';
 import { processOsm } from '../../src/lib/osm.js';
 import fixture from '../fixtures/overpass.json';
@@ -119,5 +119,37 @@ describe('import OpenStreetMap', () => {
     expect(r.doors.every((x) => x.street)).toBe(true);
     const ids = new Set(r.doors.map((x) => x.street + x.num));
     expect(ids.size).toBe(r.doors.length);
+  });
+});
+
+describe('absents et calendriers (retour terrain du 1er décembre)', () => {
+  const house = { id: 'h', flats: 1, sectorId: 's' };
+  const bldg = { id: 'b', flats: 6, sectorId: 's' };
+  const visits = [
+    { id: 'v1', doorId: 'h', sectorId: 's', result: 'absent', ts: 1, by: ['a'] },
+    { id: 'v2', doorId: 'b', sectorId: 's', result: 'absent', unit: '1', ts: 2, by: ['a', 'b'] },
+    { id: 'v3', doorId: 'b', sectorId: 's', result: 'absent', unit: '2', ts: 3, by: ['a', 'b'] },
+    { id: 'v4', doorId: 'b', sectorId: 's', result: 'absent', unit: '3', ts: 4, by: ['a', 'b'] },
+    { id: 'v5', doorId: 'b', sectorId: 's', result: 'donne', unit: '4', amount: 1000, calendars: 1, ts: 5, by: ['a', 'b'] },
+    { id: 'v6', doorId: 'b', sectorId: 's', result: 'absent', closed: true, unit: 'Fin', ts: 6, by: ['a', 'b'] },
+  ];
+  it('« Immeuble terminé » ne compte pas comme un absent', () => {
+    expect(totals(visits).absent).toBe(4);
+  });
+  it('les absents à revoir comptent chaque logement, pas seulement les adresses', () => {
+    const st = sectorStats([house, bldg], indexVisits(visits));
+    expect(st.repasse).toBe(2);
+    expect(st.absents).toBe(4);
+    expect(absentsLabel(st)).toBe('4 (2 adresses)');
+  });
+  it('calendriers par personne et par binôme', () => {
+    const d = { visits: [...visits, { id: 'v7', doorId: 'h', sectorId: 's', result: 'donne', amount: 1000, calendars: 3, ts: 7, by: ['a', 'b'] }], doors: [house, bldg], sectors: [{ id: 's', name: 'S' }],
+      members: [{ id: 'a', name: 'Marceau' }, { id: 'b', name: 'Steve' }], stock: [], handovers: [] };
+    const b = breakdown(d);
+    // 1 + 3 calendriers à deux : 2 chacun (et pas 1 + 2 arrondis séparément).
+    expect(b.byMember.map((m) => m.given)).toEqual([2, 2]);
+    expect(b.byTeam.find((t) => t.key === 'a+b').calendars).toBe(4);
+    expect(b.perCalendar).toBe(500);
+    expect(b.toSee).toEqual({ people: 3, addresses: 1 });
   });
 });
