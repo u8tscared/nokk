@@ -17,13 +17,29 @@ export function pocket(d, memberId) {
   return { visits: filtered, ...totals(filtered) };
 }
 
+// Ce que chacun a fait sur une liste de passages : un don fait à deux compte pour moitié à chacun
+// (parts exactes additionnées, arrondies une seule fois).
+export function peopleOf(d, visits) {
+  return d.members.map((m) => {
+    const vs = visits.filter((v) => (v.by || []).includes(m.id));
+    if (!vs.length) return null;
+    const gifts = vs.filter((v) => v.result === 'donne' && !v.closed);
+    const part = (v) => 1 / Math.max(1, (v.by || []).length);
+    return {
+      id: m.id, name: m.name, color: m.color, ...totals(vs),
+      share: Math.round(gifts.reduce((s, v) => s + (v.amount || 0) * part(v), 0)),
+      given: Math.round(gifts.reduce((s, v) => s + (v.calendars ?? 1) * part(v), 0)),
+    };
+  }).filter(Boolean).sort((a, b) => b.given - a.given || b.share - a.share);
+}
+
 export function breakdown(d) {
   const all = totals(d.visits);
   const bySector = d.sectors.map((s) => {
     const vs = d.visits.filter((v) => v.sectorId === s.id);
     const doors = d.doors.filter((x) => x.sectorId === s.id);
     const st = sectorStats(doors, indexVisits(vs));
-    return { id: s.id, name: s.name, area: s.area, doors: doors.length, toSee: st.absents, ...totals(vs) };
+    return { id: s.id, name: s.name, area: s.area, doors: doors.length, toSee: st.absents, people: peopleOf(d, vs), ...totals(vs) };
   });
   // Par équipier : un don fait à deux compte pour chacun (part égale pour le montant).
   const byMember = d.members.map((m) => {

@@ -695,3 +695,4 @@ label.btn { cursor: pointer; }
 .place-picker .pick-pin.up { transform: translateY(-8px); }
 .place-picker .pick-pin.up i { transform: translateY(8px) scale(0.8); }
 @media (prefers-reduced-motion: reduce) { .place-picker .pick-pin, .place-picker .pick-pin i { transition: none; } }
+.sector-people { margin: 0 0 8px 14px; padding-left: 10px; border-left: 3px solid var(--line, rgba(0,0,0,.08)); }
