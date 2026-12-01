@@ -151,5 +151,7 @@ describe('absents et calendriers (retour terrain du 1er décembre)', () => {
     expect(b.byTeam.find((t) => t.key === 'a+b').calendars).toBe(4);
     expect(b.perCalendar).toBe(500);
     expect(b.toSee).toEqual({ people: 3, addresses: 1 });
+    // Par secteur : qui a fait quoi.
+    expect(b.bySector[0].people.map((p) => [p.name, p.given, p.absent])).toEqual([['Marceau', 2, 4], ['Steve', 2, 3]]);
   });
 });

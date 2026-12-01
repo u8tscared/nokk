@@ -1,6 +1,6 @@
 // Statistiques : l'endroit unique où retrouver tous les chiffres de la tournée.
 // Tout est recalculé depuis le journal des passages, comme les comptes.
-import { useMemo } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 import { Icon } from '../ui/icons.jsx';
 import { Avatar, DotIcon, Empty, Button } from '../ui/ui.jsx';
 import { data, me } from '../lib/store.js';
@@ -109,10 +109,9 @@ export function StatsScreen() {
           </div>
           <div class="card">
             <div class="card-title">Par secteur</div>
+            <p class="tiny muted">Touchez un secteur pour voir qui a fait quoi.</p>
             <div class="list">
-              {b.bySector.map((s) => (
-                <div class="row" key={s.id}><span class="grow"><span class="t">{s.name}{s.area ? ' · ' + s.area : ''}</span><span class="s">{plural(s.count, 'don')} · {plural(s.calendars, 'calendrier')} · {s.toSee} à revoir · {s.refus} refus</span></span><span class="end">{euro(s.amount)}</span></div>
-              ))}
+              {b.bySector.map((s) => <SectorRow s={s} key={s.id} />)}
             </div>
           </div>
           {(can('comptes') || can('exports')) && (
@@ -125,6 +124,32 @@ export function StatsScreen() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+// Un secteur : ses chiffres, et en le touchant, qui a fait quoi.
+function SectorRow({ s }) {
+  const [open, setOpen] = useState(false);
+  const has = s.people.length > 0;
+  return (
+    <div class="sector-stat">
+      <button class="row" onClick={() => { if (!has) return; feel('tick'); setOpen(!open); }} aria-expanded={has ? (open ? 'true' : 'false') : undefined} data-testid={'stats-sector-' + s.id}>
+        <span class="grow"><span class="t">{s.name}{s.area ? ' · ' + s.area : ''}</span><span class="s">{plural(s.calendars, 'cal.', 'cal.')} · {plural(s.count, 'don')} · {s.toSee} à revoir</span></span>
+        <span class="end">{euro(s.amount)}</span>
+        {has && <Icon name={open ? 'chevD' : 'chevR'} class="chev" />}
+      </button>
+      {open && (
+        <div class="list sector-people" data-testid={'stats-sector-people-' + s.id}>
+          {s.people.map((m) => (
+            <div class="row" key={m.id}>
+              <Avatar m={m} />
+              <span class="grow"><span class="t">{m.name}</span><span class="s">{plural(m.donne, 'don')} · {plural(m.absent, 'absent')}</span></span>
+              <span class="end right"><b>{plural(m.given, 'cal.', 'cal.')}</b><span class="tiny muted" style={{ display: 'block' }}>{euro(m.share)}</span></span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
