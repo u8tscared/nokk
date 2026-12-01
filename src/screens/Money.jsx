@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'preact/hooks';
+import { signal } from '@preact/signals';
 import { Icon } from '../ui/icons.jsx';
 import { Button, IconButton, Avatar, Empty, toast, confetti, DotIcon, Bump, Seg, Field, Pill, Progress } from '../ui/ui.jsx';
 import { data, setData, me, memberById, addHandover, removeVisit, updateVisit, demo, role, mergeData, exportData, online } from '../lib/store.js';
@@ -212,6 +213,7 @@ export function ComptesScreen() {
         <div><h1>Comptes</h1><div class="sub">Tout est recalculé à partir du journal des passages</div></div>
         <Button kind="small soft" icon="download" onClick={() => go('exports')}>Exporter</Button>
       </div>
+      <div class="card tight"><div class="list"><button class="row" onClick={() => go('stats')} data-testid="comptes-stats"><DotIcon icon="chart" tone="info" sm /><span class="grow"><span class="t">Toutes les statistiques</span><span class="s">Calendriers par personne, absents à revoir, passages</span></span><Icon name="chevR" class="chev" /></button></div></div>
       <ToursCard />
       <div class="kpis">
         <div class="kpi main"><div class="tiny">Total collecté</div><div class="big-num">{euro(b.all.amount)}</div>{b.vsLastYear != null && <div class="tiny">{b.vsLastYear >= 0 ? '+' : ''}{b.vsLastYear} % vs l'an dernier, mêmes portes</div>}</div>
@@ -233,7 +235,7 @@ export function ComptesScreen() {
             <div class="card-title">Par secteur</div>
             <div class="list">
               {b.bySector.map((s) => (
-                <div class="row" key={s.id}><span class="grow"><span class="t">{s.name}{s.area ? ' · ' + s.area : ''}</span><span class="s">{s.count} dons · {s.absent} absents · {s.refus} refus</span></span><span class="end">{euro(s.amount)}</span></div>
+                <div class="row" key={s.id}><span class="grow"><span class="t">{s.name}{s.area ? ' · ' + s.area : ''}</span><span class="s">{s.count} dons · {s.toSee} absents à revoir · {s.refus} refus</span></span><span class="end">{euro(s.amount)}</span></div>
               ))}
             </div>
           </div>
@@ -257,7 +259,7 @@ export function ComptesScreen() {
             <div class="card-title">Par équipier</div>
             <div class="list">
               {b.byMember.map((m) => (
-                <div class="row" key={m.id}><Avatar m={m} /><span class="grow"><span class="t">{m.name}</span><span class="s">{m.count} dons · {m.calendarsLeft} calendriers restants</span></span><span class="end">{euro(m.share)}</span></div>
+                <div class="row" key={m.id}><Avatar m={m} /><span class="grow"><span class="t">{m.name}</span><span class="s">{m.count} dons · {m.given} calendriers donnés{m.stockIn ? ` · ${m.calendarsLeft} restants` : ''}</span></span><span class="end">{euro(m.share)}</span></div>
               ))}
             </div>
           </div>
@@ -273,15 +275,20 @@ export function ComptesScreen() {
 }
 
 // ——— Journal ———
+// Filtre demandé depuis un autre écran (ex. « Absents » dans les statistiques).
+export const journalFilter = signal('all');
+
 export function JournalScreen() {
   const d = data.value;
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState(() => { const f = journalFilter.value; journalFilter.value = 'all'; return f; });
+  const counts = useMemo(() => totals(d.visits), [d.visits]);
   const [q, setQ] = useState('');
   const doors = useMemo(() => new Map(d.doors.map((x) => [x.id, x])), [d.doors]);
   const list = useMemo(() => {
     const ql = q.trim().toLowerCase();
     return [...d.visits].reverse().filter((v) => {
-      if (filter !== 'all' && v.result !== filter) return false;
+      // « Immeuble terminé » est une ligne de clôture : elle n'apparaît que dans « Tout ».
+      if (filter !== 'all' && (v.result !== filter || v.closed)) return false;
       if (!ql) return true;
       const door = doors.get(v.doorId);
       return `${door?.num} ${door?.street} ${v.name || ''} ${v.unit || ''}`.toLowerCase().includes(ql);
@@ -291,11 +298,14 @@ export function JournalScreen() {
   const groups = groupBy(list.slice(0, limit), (v) => new Date(v.ts).toDateString());
   return (
     <div class="page rise">
-      <div class="page-head"><div><h1>Journal</h1><div class="sub">{d.visits.length} passages enregistrés</div></div></div>
+      <div class="page-head">
+        <div><h1>Journal</h1><div class="sub">{d.visits.filter((v) => !v.closed).length} passages enregistrés</div></div>
+        <Button kind="small soft" icon="chart" onClick={() => go('stats')} data-testid="journal-stats">Statistiques</Button>
+      </div>
       <input class="input" type="search" placeholder="Rue, numéro ou nom" value={q} onInput={(e) => setQ(e.currentTarget.value)} {...inputKinds.search} aria-label="Rechercher dans le journal" />
       <div class="chips">
         {[['all', 'Tout'], ['donne', 'Donné'], ['absent', 'Absent'], ['refus', 'Refus'], ['deja', 'Déjà pris']].map(([k, l]) => (
-          <button class="chip" key={k} aria-pressed={filter === k ? 'true' : 'false'} onClick={() => { feel('tick'); setFilter(k); }}>{l}</button>
+          <button class="chip" key={k} aria-pressed={filter === k ? 'true' : 'false'} onClick={() => { feel('tick'); setFilter(k); }} data-testid={'journal-chip-' + k}>{l}{k !== 'all' ? ` · ${counts[k] || 0}` : ''}</button>
         ))}
       </div>
       {!list.length ? (
@@ -310,7 +320,7 @@ export function JournalScreen() {
                 const r = RESULTS[v.result];
                 return (
                   <button class="row" key={v.id} onClick={() => openVisitEdit(v)}>
-                    <span class={'hdot st-' + v.result} />
+                    <span class={'hdot st-' + (v.closed ? 'deja' : v.result)} />
                     <span class="grow"><span class="t">{door ? `${door.num} ${door.street}` : 'Porte supprimée'}{v.unit && !v.closed ? ' · ' + v.unit : ''}</span><span class="s">{new Date(v.ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · {v.closed ? 'Immeuble terminé' : r?.short}{v.name ? ' · ' + v.name : ''}{v.method && v.result === 'donne' ? ' · ' + METHODS[v.method].label : ''}</span></span>
                     <span class="end">{v.result === 'donne' ? euro(v.amount) : ''}</span>
                   </button>

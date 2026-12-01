@@ -27,6 +27,19 @@ export const tonight = computed(() => {
   return totals(list);
 });
 
+// Bâtiments quittés avec « Changer de bâtiment » : on y reviendra, mais en dernier.
+// Ils redeviennent normaux dès qu'on y saisit un nouveau passage.
+export const postponed = signal({}); // { doorId: ts }
+export function postpone(doorId) {
+  postponed.value = { ...postponed.value, [doorId]: Date.now() };
+}
+function isPostponed(doorId) {
+  const ts = postponed.value[doorId];
+  if (!ts) return false;
+  const l = byDoor.value.get(doorId) || [];
+  return !l.some((v) => v.ts > ts);
+}
+
 let routeCache = { key: '', value: null };
 export const route = computed(() => {
   const s = currentSector.value;
@@ -51,10 +64,13 @@ export const route = computed(() => {
       if (d) start = d.p;
     }
   }
-  const key = s.id + '|' + mode + '|' + todo.map((d) => d.id).join(',').length + ':' + todo.length + '|' + (start ? start.join(',') : '') + '|' + settings.value.sides;
+  const later = todo.filter((d) => isPostponed(d.id));
+  const main = later.length && later.length < todo.length ? todo.filter((d) => !later.includes(d)) : todo;
+  const key = s.id + '|' + mode + '|' + todo.map((d) => d.id).join(',').length + ':' + todo.length + '|' + (start ? start.join(',') : '') + '|' + settings.value.sides + '|' + (main === todo ? '' : later.map((d) => d.id).join(','));
   if (routeCache.key === key) return routeCache.value;
   const big = new Set((s.streets || []).filter((x) => x.big).map((x) => x.name));
-  const r = planRoute({ doors: todo, network: s.network, start, big, sides: settings.value.sides });
+  let r = planRoute({ doors: main, network: s.network, start, big, sides: settings.value.sides });
+  if (main !== todo) r = { ...r, order: [...r.order, ...later.map((d) => d.id)] };
   routeCache = { key, value: r };
   return r;
 });
@@ -70,7 +86,8 @@ export function doorAfter(doorId) {
   const r = route.value;
   if (!r) return null;
   const i = r.order.indexOf(doorId);
-  const id = i >= 0 ? r.order[i + 1] : r.order[0] === doorId ? r.order[1] : r.order[0];
+  // Porte en fin de parcours (ex. immeuble laissé pour plus tard) : on repart du début.
+  const id = i >= 0 ? (r.order[i + 1] ?? r.order.find((x) => x !== doorId)) : r.order[0] === doorId ? r.order[1] : r.order[0];
   return sectorDoors.value.find((d) => d.id === id) || null;
 }
 

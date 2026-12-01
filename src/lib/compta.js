@@ -1,5 +1,5 @@
 // Comptabilité : tout se recalcule à partir du journal des passages (une seule source de vérité).
-import { totals, groupBy } from './model.js';
+import { totals, groupBy, sectorStats, indexVisits } from './model.js';
 
 export function handedIds(handovers) {
   const s = new Set();
@@ -21,17 +21,30 @@ export function breakdown(d) {
   const all = totals(d.visits);
   const bySector = d.sectors.map((s) => {
     const vs = d.visits.filter((v) => v.sectorId === s.id);
-    return { id: s.id, name: s.name, area: s.area, doors: d.doors.filter((x) => x.sectorId === s.id).length, ...totals(vs) };
+    const doors = d.doors.filter((x) => x.sectorId === s.id);
+    const st = sectorStats(doors, indexVisits(vs));
+    return { id: s.id, name: s.name, area: s.area, doors: doors.length, toSee: st.absents, ...totals(vs) };
   });
   // Par équipier : un don fait à deux compte pour chacun (part égale pour le montant).
   const byMember = d.members.map((m) => {
     const vs = d.visits.filter((v) => (v.by || []).includes(m.id));
     const t = totals(vs);
-    const share = vs.filter((v) => v.result === 'donne').reduce((s, v) => s + Math.round((v.amount || 0) / Math.max(1, (v.by || []).length)), 0);
+    const gifts = vs.filter((v) => v.result === 'donne');
+    // Part de chacun : on additionne les parts exactes, puis on arrondit une seule fois (1 calendrier à deux = ½ chacun).
+    const share = Math.round(gifts.reduce((s, v) => s + (v.amount || 0) / Math.max(1, (v.by || []).length), 0));
     const stockIn = d.stock.filter((x) => x.memberId === m.id).reduce((s, x) => s + x.qty, 0);
-    const given = vs.filter((v) => v.result === 'donne').reduce((s, v) => s + Math.round((v.calendars ?? 1) / Math.max(1, (v.by || []).length)), 0);
-    return { id: m.id, name: m.name, role: m.role, color: m.color, ...t, share, stockIn, calendarsLeft: Math.max(0, stockIn - given) };
+    const given = Math.round(gifts.reduce((s, v) => s + (v.calendars ?? 1) / Math.max(1, (v.by || []).length), 0));
+    return { id: m.id, name: m.name, role: m.role, color: m.color, ...t, share, given, stockIn, calendarsLeft: Math.max(0, stockIn - given) };
   });
+  // Par équipe (seul ou en binôme, tel que saisi à la porte) : les calendriers de l'équipe, sans partage.
+  const memberName = new Map(d.members.map((m) => [m.id, m]));
+  const byTeam = [...groupBy(d.visits.filter((v) => (v.by || []).length), (v) => [...v.by].sort().join('+')).entries()]
+    .map(([key, vs]) => ({ key, members: key.split('+').map((id) => memberName.get(id)).filter(Boolean), ...totals(vs) }))
+    .filter((x) => x.members.length)
+    .sort((a, b) => b.calendars - a.calendars || b.amount - a.amount);
+  // Absents encore à revoir, comptés comme sur la carte (une personne par logement).
+  const st = sectorStats(d.doors, indexVisits(d.visits));
+  const toSee = { people: st.absents, addresses: st.repasse };
   const days = [...groupBy(d.visits.filter((v) => v.result === 'donne'), (v) => new Date(v.ts).toISOString().slice(0, 10)).entries()]
     .map(([day, vs]) => ({ day, ...totals(vs) }))
     .sort((a, b) => a.day.localeCompare(b.day));
@@ -55,7 +68,8 @@ export function breakdown(d) {
   const vsLastYear = ly ? Math.round(((now - ly) / ly) * 100) : null;
   const stockTotal = d.org?.stock || 0;
   const stockOut = d.stock.reduce((s, x) => s + x.qty, 0);
-  return { all, bySector, byMember, days, handedCount: handed.size, handedAmount, cashHanded, cashExpected, diffs, vsLastYear, stockTotal, stockOut };
+  const perCalendar = all.calendars ? Math.round(all.amount / all.calendars) : 0;
+  return { all, bySector, byMember, byTeam, toSee, perCalendar, days, handedCount: handed.size, handedAmount, cashHanded, cashExpected, diffs, vsLastYear, stockTotal, stockOut };
 }
 
 export function chequeList(d, visits = d.visits) {

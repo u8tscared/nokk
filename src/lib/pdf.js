@@ -108,8 +108,8 @@ export async function reportPdf(d) {
   y = doc.lastAutoTable.finalY + 8;
   autoTable(doc, {
     ...tableStyle, startY: y,
-    head: [['Équipier', 'Rôle', 'Dons', 'Part collectée', 'Calendriers reçus', 'Restants']],
-    body: b.byMember.map((m) => [clean(m.name), { chef: "Chef d'équipe", pompier: 'Pompier', tresorier: 'Trésorier' }[m.role] || '', m.count, e(m.share), m.stockIn, m.calendarsLeft]),
+    head: [['Équipier', 'Rôle', 'Dons', 'Part collectée', 'Calendriers donnés', 'Calendriers reçus', 'Restants']],
+    body: b.byMember.map((m) => [clean(m.name), { chef: "Chef d'équipe", pompier: 'Pompier', tresorier: 'Trésorier' }[m.role] || '', m.count, e(m.share), m.given, m.stockIn, m.calendarsLeft]),
     columnStyles: { 3: { halign: 'right' } },
   });
   y = doc.lastAutoTable.finalY + 8;

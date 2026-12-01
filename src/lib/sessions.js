@@ -71,7 +71,14 @@ export function sessionStats(s, t = now.value) {
   const h = ms / 3600e3;
   const tt = totals(list);
   const people = Math.max(1, (s.crew || []).length);
-  const doors = new Set(list.map((v) => v.doorId + '|' + (v.unit || ''))).size;
+  // « Immeuble terminé » n'est pas une porte de plus.
+  const doors = new Set(list.filter((v) => !v.closed).map((v) => v.doorId + '|' + (v.unit || ''))).size;
+  // Calendriers de chacun pendant la tournée (un don à deux compte pour moitié à chacun).
+  const crewIds = (s.crew || []).length ? s.crew : [...new Set(list.flatMap((v) => v.by || []))];
+  const byPerson = crewIds.map((id) => ({
+    id, name: memberById.value.get(id)?.name || '',
+    calendars: Math.round(list.filter((v) => v.result === 'donne' && (v.by || []).includes(id)).reduce((a, v) => a + (v.calendars ?? 1) / Math.max(1, (v.by || []).length), 0)),
+  })).filter((x) => x.name);
   const streets = new Map();
   const byDoor = new Map(d.doors.map((x) => [x.id, x]));
   for (const v of list) {
@@ -87,7 +94,7 @@ export function sessionStats(s, t = now.value) {
     perHour: Math.round(tt.amount / h), perPerson: Math.round(tt.amount / people), doorsPerHour: Math.round(doors / h),
     minutesPerDoor: doors ? Math.round((ms / 60e3 / doors) * 10) / 10 : null,
     especes: tt.especes, carte: tt.carte, cheque: tt.cheque, best: best && { street: best[0], amount: best[1] },
-    crew: (s.crew || []).map((id) => memberById.value.get(id)?.name).filter(Boolean), hours,
+    crew: (s.crew || []).map((id) => memberById.value.get(id)?.name).filter(Boolean), byPerson, hours,
   };
 }
 

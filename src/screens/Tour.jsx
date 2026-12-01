@@ -30,10 +30,11 @@ export function TourBar() {
       </div>
       <div class="tour-kpis">
         <div><Bump value={st.amount} class="k">{formatEuro(st.amount)}</Bump><span>récoltés</span></div>
-        <div><b class="k">{formatEuro(st.perHour)}</b><span>par heure</span></div>
+        <div data-testid="tour-calendars"><Bump value={st.calendars} class="k">{st.calendars}</Bump><span>calendrier{st.calendars > 1 ? 's' : ''}</span></div>
         <div><b class="k">{formatEuro(st.perPerson)}</b><span>par personne{st.people > 1 ? ` (${st.people})` : ''}</span></div>
         <div><b class="k">{st.doors}</b><span>portes</span></div>
       </div>
+      {st.byPerson.length > 1 && <div class="tiny tour-people" data-testid="tour-people">{st.byPerson.map((p) => `${p.name.split(' ')[0]} ${p.calendars}`).join(' · ')} · total {st.calendars} calendrier{st.calendars > 1 ? 's' : ''}</div>}
     </div>
   );
 }
@@ -61,7 +62,7 @@ function Report({ id, close }) {
         <div>
           <div class="tiny muted">Bilan · {day}</div>
           <h2>{formatEuro(st.amount)} en {formatDuration(st.ms)}</h2>
-          {st.crew.length > 0 && <div class="small muted">{st.crew.join(', ')}</div>}
+          {st.byPerson.length > 0 ? <div class="small muted">{st.byPerson.map((p) => `${p.name} : ${p.calendars} cal.`).join(' · ')}</div> : st.crew.length > 0 && <div class="small muted">{st.crew.join(', ')}</div>}
         </div>
       </div>
       <div class="report-grid">
