@@ -4,8 +4,9 @@ import { Icon, Logo } from '../ui/icons.jsx';
 import { Button, toast, confetti } from '../ui/ui.jsx';
 import { canInstall, promptInstall } from '../lib/install.jsx';
 import { currentDevice, guideFor, MANUAL, APP_URL, CHROME_INTENT } from '../lib/device.js';
-import { settings, saveSettings, demo } from '../lib/store.js';
-import { openSheet } from '../lib/nav.js';
+import { settings, saveSettings, demo, me } from '../lib/store.js';
+import { openSheet, sheets } from '../lib/nav.js';
+import { coachTip } from './Start.jsx';
 import { feel } from '../lib/feedback.js';
 import { qrPath } from '../lib/qr.js';
 
@@ -140,6 +141,7 @@ function useAutoplay(n, key) {
 
 export function InstallGuide({ inline = false, onDone }) {
   const auto = currentDevice();
+  useEffect(() => { seenThisVisit = true; }, []);
   const [manual, setManual] = useState(null);
   const [choose, setChoose] = useState(false);
   const dev = manual ? { ...manual.dev, standalone: false } : auto;
@@ -251,19 +253,92 @@ function DesktopGuide({ gd, onDone }) {
   );
 }
 
-// ——— Le rappel discret, en haut des écrans, tant que Nokk n'est pas installée ———
+// ——— Le rappel, à chaque visite, tant que Nokk n'est pas installée ———
+// Une « visite » = la page ouverte, ou le retour sur l'onglet après 10 min ailleurs.
+const AWAY = 10 * 60000;
+let seenThisVisit = false;  // le guide a déjà été montré pendant cette visite (inscription, formation, rappel…)
+let laterThisVisit = false; // « Plus tard » sur le bandeau : caché jusqu'à la prochaine visite
+let hiddenAt = 0;
+let timer = 0;
+
+const needsInstall = () => {
+  const dev = currentDevice();
+  return !demo.peek() && !!me.peek() && dev.mobile && !dev.standalone;
+};
+
+function newVisit() {
+  seenThisVisit = false;
+  laterThisVisit = false;
+  remindInstall();
+}
+
+/** Ouvre le guide dès que l'écran est libre (pas de fenêtre, pas d'astuce, pas de formation en attente). */
+export function remindInstall({ delay = 1500 } = {}) {
+  clearTimeout(timer);
+  if (!needsInstall() || seenThisVisit) return;
+  let tries = 0;
+  const attempt = () => {
+    if (!needsInstall() || seenThisVisit) return;
+    const p = settings.peek().parcours || {};
+    const welcomePending = !p.profile && !p.skipped && !(settings.peek().start || {}).intro;
+    const busy = sheets.peek().length || coachTip.peek() || welcomePending || document.querySelector('[data-testid="creator-map"]');
+    if (busy) { if (++tries < 90) timer = setTimeout(attempt, 2000); return; }
+    seenThisVisit = true;
+    saveSettings({ installAsked: (settings.peek().installAsked || 0) + 1, installAskedAt: Date.now() });
+    openSheet(({ close }) => <InstallReminder close={close} />, { label: "Ajouter à l'écran d'accueil", class: 'sheet-install' });
+  };
+  timer = setTimeout(attempt, delay);
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt > AWAY) { hiddenAt = 0; newVisit(); }
+  });
+}
+
+function InstallReminder({ close }) {
+  const claimed = settings.value.installClaimed;
+  const dev = currentDevice();
+  return (
+    <div class="stack ig-remind" data-testid="install-reminder">
+      <div class="ig-remind-head">
+        <span class="in-icon"><Logo size={36} /><i><Icon name="plus" size={13} /></i></span>
+        {claimed ? (
+          <span class="grow">
+            <h2 class="ig-title">Ouvrez Nokk depuis son icône</h2>
+            <p class="small muted">Vous voilà de retour par {dev.ios ? 'Safari' : 'le navigateur'}. Si l'icône Nokk est déjà sur votre écran d'accueil, fermez cette page et touchez l'icône. Sinon, refaites les étapes ci-dessous : une minute suffit.</p>
+          </span>
+        ) : (
+          <span class="grow">
+            <h2 class="ig-title">Nokk n'est toujours pas sur votre écran d'accueil</h2>
+            <p class="small muted">Plus besoin de chercher le site à chaque fois : une icône, un toucher, et Nokk s'ouvre en plein écran, même sans réseau. Suivez les étapes, c'est l'affaire d'une minute.</p>
+          </span>
+        )}
+      </div>
+      <InstallGuide inline onDone={close} />
+      <button class="link-btn center small" onClick={() => { feel('tap'); close(); }} data-testid="install-reminder-later">Pas maintenant</button>
+    </div>
+  );
+}
+
+// ——— Le bandeau en haut des écrans, tant que Nokk n'est pas installée ———
 export function InstallNudge() {
   const dev = currentDevice();
   const s = settings.value;
-  if (demo.value || !dev.mobile || dev.standalone || s.installClaimed) return null;
-  if (s.installLater && Date.now() - s.installLater < 3 * 86400000) return null;
+  const [, hide] = useState(0);
+  if (demo.value || !dev.mobile || dev.standalone || laterThisVisit) return null;
+  const claimed = !!s.installClaimed;
   return (
     <div class="card install-nudge" data-testid="install-nudge">
       <span class="in-icon"><Logo size={30} /><i><Icon name="plus" size={12} /></i></span>
-      <span class="grow"><b>Mettez Nokk sur votre écran d'accueil</b><span class="small muted">Plein écran, sans réseau, un toucher pour l'ouvrir.</span></span>
+      <span class="grow">
+        <b>{claimed ? 'Ouvrez Nokk depuis son icône' : 'Mettez Nokk sur votre écran d\'accueil'}</b>
+        <span class="small muted">{claimed ? 'Vous êtes dans le navigateur. Pas d\'icône ? On vous remontre.' : 'Plein écran, sans réseau, un toucher pour l\'ouvrir.'}</span>
+      </span>
       <span class="stack s4">
         <Button kind="small" onClick={openInstall} data-testid="install-nudge-go">Montrer</Button>
-        <button class="link-btn tiny" onClick={() => saveSettings({ installLater: Date.now() })}>Plus tard</button>
+        <button class="link-btn tiny" onClick={() => { laterThisVisit = true; hide((x) => x + 1); }}>Plus tard</button>
       </span>
     </div>
   );
