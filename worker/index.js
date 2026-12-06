@@ -355,7 +355,7 @@ async function adminTeam(env, teamId) {
   const { results: ms } = await env.DB.prepare('SELECT m.uid, m.member_id, m.role, m.joined_at, a.email, a.name, a.seen_at FROM memberships m LEFT JOIN accounts a ON a.uid = m.uid WHERE m.team_id = ?1 ORDER BY m.joined_at').bind(teamId).all();
   const { results: items } = await env.DB.prepare("SELECT kind, data FROM items WHERE team_id = ?1 AND deleted = 0 AND kind IN ('org','members','sectors','visits','sessions')").bind(teamId).all();
   const of = (k) => items.filter((r) => r.kind === k).map((r) => JSON.parse(r.data));
-  const members = of('members'); const visits = of('visits'); const sectors = of('sectors'); const sessions = of('sessions');
+  const members = of('members'); const visits = of('visits'); const sectors = of('sectors'); const sessions = of('sessions').filter((s) => !s.serie); // les centaines ne sont pas des tournées
   const per = new Map();
   const bump = (id) => { if (!per.has(id)) per.set(id, { visits: 0, calendars: 0, amount: 0, last: null, tours: 0, minutes: 0 }); return per.get(id); };
   for (const v of visits) for (const id of (Array.isArray(v.by) && v.by.length ? v.by : ['?'])) {

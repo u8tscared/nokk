@@ -10,6 +10,7 @@ import { go, allowed } from '../lib/nav.js';
 import { feel } from '../lib/feedback.js';
 import { settings } from '../lib/store.js';
 import { journalFilter } from './Money.jsx';
+import { SeriesCard } from './Series.jsx';
 
 const euro = (c) => formatEuro(c);
 const plural = (n, one, many = one + 's') => `${n} ${n > 1 ? many : one}`;
@@ -49,13 +50,14 @@ export function StatsScreen() {
       </div>
 
       <div class="kpis">
-        <div class="kpi main"><div class="tiny">Total collecté</div><div class="big-num">{euro(b.all.amount)}</div><div class="tiny">{plural(b.all.count, 'don')} · {euro(b.all.average)} en moyenne · {b.all.rate} % des portes ouvertes donnent</div></div>
-        <div class="kpi" data-testid="stats-calendars"><div class="tiny muted">Calendriers donnés</div><div class="big-num">{b.all.calendars}</div><div class="tiny muted">{euro(b.perCalendar)} par calendrier</div></div>
+        <div class="kpi main" data-testid="stats-calendars"><div class="tiny">Calendriers donnés</div><div class="big-num">{b.all.calendars}</div><div class="tiny">{euro(b.perCalendar)} par calendrier · {plural(b.all.count, 'don')}</div></div>
+        <div class="kpi"><div class="tiny muted">Total collecté</div><div class="big-num">{euro(b.all.amount)}</div><div class="tiny muted">{euro(b.all.average)} par don · {b.all.rate} % des portes ouvertes donnent</div></div>
         <button class="kpi" onClick={() => openJournal('absent')} data-testid="stats-absents"><div class="tiny muted">Absents à revoir</div><div class="big-num">{b.toSee.people}</div><div class="tiny muted">{b.toSee.people === b.toSee.addresses ? 'personnes encore absentes' : `à ${plural(b.toSee.addresses, 'adresse')}`}</div></button>
       </div>
 
       <div class="cols-2">
         <div>
+          <SeriesCard />
           <div class="card" data-testid="stats-members">
             <div class="card-title">Calendriers par personne</div>
             <div class="list">

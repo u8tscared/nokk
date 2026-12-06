@@ -696,3 +696,25 @@ label.btn { cursor: pointer; }
 .place-picker .pick-pin.up i { transform: translateY(8px) scale(0.8); }
 @media (prefers-reduced-motion: reduce) { .place-picker .pick-pin, .place-picker .pick-pin i { transition: none; } }
 .sector-people { margin: 0 0 8px 14px; padding-left: 10px; border-left: 3px solid var(--line, rgba(0,0,0,.08)); }
+
+/* Centaines (séries de 100 calendriers) */
+.serie-start { display: flex; align-items: center; gap: 8px; width: 100%; border: 1.5px dashed var(--rim-2); background: none; color: var(--ink); border-radius: 14px; padding: 8px 12px; font: inherit; font-size: 14px; font-weight: 650; text-align: left; margin-bottom: 4px; }
+.serie-start.dark { border-color: color-mix(in srgb, var(--on-ink) 30%, transparent); color: var(--on-ink); margin: 8px 0 0; }
+.serie-bar { display: flex; flex-direction: column; gap: 6px; width: 100%; border: 0; background: var(--well); color: var(--ink); border-radius: 14px; padding: 8px 12px; font: inherit; font-size: 14px; text-align: left; margin-bottom: 4px; }
+.serie-bar b { font-family: var(--d); font-size: 20px; font-weight: 780; font-variant-numeric: tabular-nums; }
+.serie-bar.dark { background: color-mix(in srgb, var(--on-ink) 12%, transparent); color: var(--on-ink); margin: 8px 0 0; }
+.serie-bar.dark .muted { color: inherit; opacity: 0.72; }
+.serie-progress { height: 8px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: hidden; }
+.serie-progress.dark { background: color-mix(in srgb, var(--on-ink) 18%, transparent); }
+.serie-progress i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.4s var(--ease); }
+.row .serie-progress { margin-top: 6px; height: 5px; }
+.serie-split, .serie-count { display: flex; flex-direction: column; gap: 8px; background: var(--well); border-radius: 16px; padding: 12px; font-size: 14px; }
+.serie-split span { display: inline-flex; align-items: center; gap: 6px; }
+.serie-split .big { font-size: 16px; }
+.serie-split .big b { font-family: var(--d); font-size: 22px; font-weight: 780; }
+.serie-diff { margin-top: 8px; padding: 8px 10px; border-radius: 12px; background: var(--tint-ok); color: var(--ok); }
+.serie-diff.warn { background: var(--tint-warn); color: var(--warn); }
+.serie-new .chip .avatar { width: 24px; height: 24px; font-size: 11px; }
+.tour-kpis .main .k { font-size: 22px; }
+.remove-tour { background: var(--well); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.sum-unit { font-size: 15px; font-weight: 650; letter-spacing: 0; }
