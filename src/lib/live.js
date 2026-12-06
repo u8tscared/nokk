@@ -42,7 +42,7 @@ export const liveTeams = computed(() => {
   }
   // Position partagée par leur tournée (plus précise, si récente).
   for (const s of d.sessions || []) {
-    if (s.endedAt || !s.pos || t - s.pos.ts > FRESH) continue;
+    if (s.serie || s.endedAt || !s.pos || t - s.pos.ts > FRESH) continue;
     const by = s.crew || [];
     if (!by.length || by.some((b) => mine.has(b))) continue;
     const k = keyOf(by);

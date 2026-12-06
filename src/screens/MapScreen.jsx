@@ -14,6 +14,7 @@ import { feel } from '../lib/feedback.js';
 import { DrawBar } from './SectorNew.jsx';
 import { CallbacksBar } from './Repasser.jsx';
 import { TourBar } from './Tour.jsx';
+import { SerieBar } from './Series.jsx';
 import { activeSession } from '../lib/sessions.js';
 import { openAddDoor } from './Sectors.jsx';
 
@@ -82,11 +83,12 @@ function Summary({ wide }) {
   return (
     <div class="summary" data-testid="summary">
       <TourBar />
+      {!activeSession.value && <SerieBar />}
       <CallbacksBar />
       <div class="hrow between" hidden={!!activeSession.value}>
-        <div>
-          <div class="tiny muted">Ce soir</div>
-          <Bump value={t.amount} class="big-num sum-amount">{formatEuro(t.amount)}</Bump>
+        <div data-testid="summary-calendars">
+          <div class="tiny muted">Ce soir · {formatEuro(t.amount)}</div>
+          <div class="big-num"><Bump value={t.calendars}>{t.calendars}</Bump><span class="muted sum-unit"> calendrier{t.calendars > 1 ? 's' : ''}</span></div>
         </div>
         <div class="right">
           <div class="big-num doors-count"><Bump value={s.done}>{s.done}</Bump><span class="muted"> / {s.total}</span></div>

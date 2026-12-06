@@ -24,6 +24,7 @@ resumeGeoIfGranted();
 captureRef();
 setTimeout(() => import('./screens/Avis.jsx').then((m) => m.flushAvis()), 4000);
 import('./lib/live.js').then((m) => m.installLiveShare());
+import('./lib/sessions.js').then((m) => setTimeout(() => m.installIdleClose(), 3000));
 import('./lib/callbacks.js').then((m) => m.loadFeatures());
 bootAccount();
 
