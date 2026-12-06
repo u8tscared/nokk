@@ -13,6 +13,10 @@ function ensureTick(on) {
   if (!on && tick) { clearInterval(tick); tick = 0; }
 }
 
+// Les centaines (series.js) sont rangées avec les tournées mais n'en sont pas.
+const tour = (s) => !!s && !s.serie;
+export const toursOf = (d) => (d.sessions || []).filter(tour);
+
 const mine = (s, d) => (s.crew || []).includes(d.meId) || s.by === d.meId;
 
 function visitsOf(s, d = data.value, end = null) {
@@ -23,7 +27,7 @@ function visitsOf(s, d = data.value, end = null) {
 
 export const activeSession = computed(() => {
   const d = data.value;
-  const s = [...(d.sessions || [])].reverse().find((x) => !x.endedAt && mine(x, d));
+  const s = [...toursOf(d)].reverse().find((x) => !x.endedAt && mine(x, d));
   ensureTick(!!s);
   return s || null;
 });
@@ -48,12 +52,21 @@ export function removeSession(id) {
 // Une tournée oubliée (2 h sans porte) se termine à sa dernière porte.
 export function closeIdle(t = Date.now()) {
   const d = data.value;
-  for (const s of d.sessions || []) {
+  for (const s of toursOf(d)) {
     if (s.endedAt) continue;
     const list = visitsOf(s, d);
     const last = list.length ? Math.max(...list.map((v) => v.ts)) : s.startedAt;
     if (t - last > IDLE) endSession(s.id, last + 5 * 60e3 > t ? t : Math.max(s.startedAt + 60e3, last + 5 * 60e3));
   }
+}
+
+// Une tournée lancée puis oubliée (« Terminer » pas touché) ne doit pas rester ouverte des jours :
+// on la ferme à l'ouverture de Nokk et toutes les minutes, sans ouvrir de bilan.
+let idleTimer = 0;
+export function installIdleClose() {
+  if (idleTimer) return;
+  closeIdle();
+  idleTimer = setInterval(() => closeIdle(), 60e3);
 }
 
 // Démarrage automatique à la première porte saisie hors tournée.
@@ -98,7 +111,7 @@ export function sessionStats(s, t = now.value) {
   };
 }
 
-export const sessionsDone = computed(() => [...(data.value.sessions || [])].filter((s) => s.endedAt).sort((a, b) => b.startedAt - a.startedAt));
+export const sessionsDone = computed(() => toursOf(data.value).filter((s) => s.endedAt).sort((a, b) => b.startedAt - a.startedAt));
 
 export function formatDuration(ms) {
   const m = Math.floor(ms / 60e3);
