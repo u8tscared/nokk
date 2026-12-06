@@ -695,6 +695,7 @@ label.btn { cursor: pointer; }
 .place-picker .pick-pin.up { transform: translateY(-8px); }
 .place-picker .pick-pin.up i { transform: translateY(8px) scale(0.8); }
 @media (prefers-reduced-motion: reduce) { .place-picker .pick-pin, .place-picker .pick-pin i { transition: none; } }
+.sector-people { margin: 0 0 8px 14px; padding-left: 10px; border-left: 3px solid var(--line, rgba(0,0,0,.08)); }
 
 /* Centaines (séries de 100 calendriers) */
 .serie-start { display: flex; align-items: center; gap: 8px; width: 100%; border: 1.5px dashed var(--rim-2); background: none; color: var(--ink); border-radius: 14px; padding: 8px 12px; font: inherit; font-size: 14px; font-weight: 650; text-align: left; margin-bottom: 4px; }

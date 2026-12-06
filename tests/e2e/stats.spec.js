@@ -22,3 +22,17 @@ test('les statistiques reprennent tous les absents du journal et les calendriers
   await page.screenshot({ path: `test-results/stats-${test.info().project.name}.png`, fullPage: true });
   expect(errors).toEqual([]);
 });
+
+test('par secteur : qui a fait quoi', async ({ page }) => {
+  const errors = await startDemo(page);
+  await page.evaluate(() => window.__nokk.nav.go('stats'));
+  const row = page.locator('[data-testid^=stats-sector-]').filter({ hasNot: page.locator('[data-testid^=stats-sector-people-]') }).first();
+  await row.click();
+  const people = page.locator('[data-testid^=stats-sector-people-]').first();
+  await expect(people).toBeVisible();
+  await expect(people).toContainText('cal.');
+  await noHorizontalScroll(page);
+  await people.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `test-results/stats-secteur-${test.info().project.name}.png` });
+  expect(errors).toEqual([]);
+});
