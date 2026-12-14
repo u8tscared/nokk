@@ -1,10 +1,10 @@
 import { useState, useRef, useEffect } from 'preact/hooks';
 import { Icon } from '../ui/icons.jsx';
 import { Button, IconButton, Seg, NumPad, toast, confetti, Bump, Field, shake } from '../ui/ui.jsx';
-import { data, byDoor, addVisit, removeVisit, updateDoor, position, geoState, addResident, updateResident, deleteDoor } from '../lib/store.js';
+import { data, byDoor, addVisit, removeVisit, updateVisit, updateDoor, position, geoState, addResident, updateResident, deleteDoor } from '../lib/store.js';
 import { doorState, formatEuro, suggestAmount, revisitHint, RESULTS, METHODS, unitsOf, nextUnit, prevUnit, flatsOf } from '../lib/model.js';
 import { doorAfter, stats, whereNext, startGuide, repasserMode, postpone } from '../lib/tour.js';
-import { residentStates, nextResident, makeResident, floorShort, residentLabel, passCount } from '../lib/residents.js';
+import { residentStates, nextResident, makeResident, floorShort, residentLabel, passCount, sameName } from '../lib/residents.js';
 import { BuildingHead, ResidentsPanel, MailboxCta, FloorPicker, PhotoFirst, openResidents } from './Building.jsx';
 import { openVisitEdit } from './VisitEdit.jsx';
 import { formatDistance } from '../lib/geo.js';
@@ -59,7 +59,7 @@ export function DoorSheet({ doorId: initialId, close, start }) {
   const org = data.value.org || {};
   const suggested = door ? suggestAmount(door, data.value.visits.filter((v) => v.sectorId === door.sectorId), org.price || 1000) : 1000;
   const isBuilding = door?.flats > 1;
-  const units = isBuilding ? unitsOf(list) : [];
+  const units = isBuilding ? unitsOf(list, door) : [];
   const residents = isBuilding ? door.residents || [] : [];
   const rstates = isBuilding ? residentStates(door, list) : [];
   // Liste des boîtes établie (photo ou saisie) : on travaille nom par nom. Sinon, logement par logement, et la liste se remplit au fil des saisies.
@@ -97,7 +97,7 @@ export function DoorSheet({ doorId: initialId, close, start }) {
     if (!dd) return;
     resetForm(dd);
     const l = byDoor.value.get(doorId) || [];
-    const u = unitsOf(l);
+    const u = unitsOf(l, dd);
     const last = [...u].reverse().find((v) => v.unit && !v.rid);
     setUnit(dd.flats > 1 ? (last ? nextUnit(last.unit) || String(u.length + 1) : String(u.length + 1)) : '');
     setFloorOpen(false);
@@ -142,10 +142,26 @@ export function DoorSheet({ doorId: initialId, close, start }) {
       const nr = { ...r, ...patch };
       return { rid: r.id, unit: nr.unit || nr.name || residentLabel(nr) };
     }
+    // Un logement vu avant la liste des boîtes (ou perdu par une autre saisie) : on le remet dans la liste
+    // et on y rattache ses anciens passages, pour que la repasse le compte une seule fois.
+    const ghost = sel ? rstates.find((x) => x.ghost && x.r.id === sel) : null;
+    if (ghost) {
+      const keep = !/^(u:|_)/.test(ghost.r.id);
+      const nr = { ...makeResident({ name: nm || ghost.r.name, floor, unit: ghost.r.unit }), ...(keep ? { id: ghost.r.id } : {}) };
+      addResident(door.id, nr);
+      if (!keep) for (const v of ghost.visits) updateVisit(v.id, { rid: nr.id });
+      return { rid: nr.id, unit: nr.unit || nr.name || residentLabel(nr) };
+    }
+    // Même nom qu'un habitant déjà noté (DUPONT / Dupont) : c'est lui, pas un logement de plus.
+    const twin = nm ? residents.find((x) => sameName(x.name, nm)) : null;
+    if (twin) {
+      if ((floor ?? null) !== (twin.floor ?? null) && floor != null) updateResident(door.id, twin.id, { floor });
+      return { rid: twin.id, unit: twin.unit || twin.name || residentLabel(twin) };
+    }
     const u = listMode ? '' : unit.trim();
     const nr = makeResident({ name: nm, floor, unit: u });
     addResident(door.id, nr);
-    return { rid: nr.id, unit: nr.unit || nr.name || 'Logt ' + (unitsOf(list).length + 1) };
+    return { rid: nr.id, unit: nr.unit || nr.name || 'Logt ' + (unitsOf(list, door).length + 1) };
   }
 
   // La liste des boîtes vient d'être remplie ou corrigée : on se place sur le premier nom à voir.
@@ -200,7 +216,7 @@ export function DoorSheet({ doorId: initialId, close, start }) {
       setPopUnit(savedUnit || '_last');
       const l = byDoor.value.get(doorId) || [];
       const dd = data.value.doors.find((d) => d.id === doorId);
-      setUnit(nextUnit(savedUnit) || String(unitsOf(l).length + 1));
+      setUnit(nextUnit(savedUnit) || String(unitsOf(l, dd).length + 1));
       resetForm();
       pickResident(firstResident(dd, l, rid), dd, l);
       setFloorOpen(false);

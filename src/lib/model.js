@@ -49,7 +49,7 @@ export function doorState(door, list = []) {
   if (!list.length) return { state: 'todo', passes: 0, amount: 0 };
   const amount = list.reduce((s, v) => s + (v.result === 'donne' ? v.amount || 0 : 0), 0);
   if (door.flats > 1) {
-    const us = unitsOf(list);
+    const us = unitsOf(list, door);
     const done = us.filter((v) => v.result !== 'absent').length;
     const absents = us.length - done;
     const total = flatsOf(door);
@@ -176,10 +176,27 @@ export function uid(prefix = '') {
 }
 
 // Logements d'un immeuble : dernière visite par logement (sans la ligne « immeuble terminé »).
-export function unitsOf(list = []) {
+// Une visite se rattache à son habitant par son identifiant, sinon par le logement ou le nom écrits
+// (anciennes saisies, ou habitant ajouté après) : un absent revu puis qui donne ne compte qu'une fois.
+export function unitsOf(list = [], door = null) {
   const m = new Map();
-  for (const v of list) if (!v.closed) m.set(v.rid || v.unit || '_' + v.id, v);
+  for (const v of list) if (!v.closed) m.set(unitKey(door, v), v);
   return [...m.values()];
+}
+
+const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** Clé du logement d'une visite dans un immeuble (l'id de l'habitant quand on le retrouve). */
+export function unitKey(door, v) {
+  if (v.rid) return v.rid;
+  const rs = door?.residents || [];
+  const u = norm(v.unit), n = norm(v.name);
+  if (rs.length && (u || n)) {
+    const r = (u && rs.find((x) => norm(x.unit) === u)) || (u && rs.find((x) => norm(x.name) === u)) || (n && rs.find((x) => norm(x.name) === n));
+    if (r) return r.id;
+  }
+  if (u) return 'u:' + u;
+  return '_' + v.id;
 }
 
 // Logement suivant : 401 → 402, « B12 » → « B13 », « 2e gauche » → « 2e droite ».

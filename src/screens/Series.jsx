@@ -9,7 +9,7 @@ import { openSheet } from '../lib/nav.js';
 import { feel } from '../lib/feedback.js';
 import { inputKinds } from '../lib/keyboard.js';
 import { activeSession } from '../lib/sessions.js';
-import { series, mySerie, startSerie, closeSerie, reopenSerie, removeSerie, patchSerie, serieSplit, keepPct, onSerieFull, SERIE_SIZE } from '../lib/series.js';
+import { series, mySerie, lastFullSerie, startNextSerie, startSerie, closeSerie, reopenSerie, removeSerie, patchSerie, serieSplit, keepPct, onSerieFull, SERIE_SIZE } from '../lib/series.js';
 
 const euro = (c) => formatEuro(c);
 const first = (n) => (n || '').split(' ')[0];
@@ -32,6 +32,14 @@ function SerieProgress({ r, dark }) {
 /** Bandeau de la centaine en cours, sur la carte (en tournée ou pas). */
 export function SerieBar({ dark }) {
   const r = mySerie.value;
+  const prev = !r ? lastFullSerie.value : null;
+  if (prev) {
+    return (
+      <button class={'serie-start' + (dark ? ' dark' : '')} onClick={() => { feel('done'); startNextSerie(prev); toast(`Centaine suivante commencée · ${crewNames(prev.crew)}`); }} data-testid="serie-next">
+        <Icon name="calendar" size={16} /><span class="grow">Centaine terminée ({prev.calendars}) · commencer la suivante</span><Icon name="chevR" size={16} />
+      </button>
+    );
+  }
   if (!r) {
     return (
       <button class={'serie-start' + (dark ? ' dark' : '')} onClick={() => { feel('tap'); openStartSerie(); }} data-testid="serie-start">
@@ -151,6 +159,9 @@ function SerieSheet({ id, close }) {
           </div>
         )}
       </div>
+      {r.full && !series.value.some((x) => x.s.openedAt > r.s.openedAt && x.crew.length === r.crew.length && x.crew.every((id) => r.crew.includes(id))) && (
+        <Button kind="soft full" icon="calendar" onClick={() => { startNextSerie(r); feel('done'); toast(`Centaine suivante commencée · ${names}`); close(); }} data-testid="serie-next-sheet">Commencer la centaine suivante</Button>
+      )}
       <div class="hrow" style={{ flexWrap: 'wrap' }}>
         {!r.done && <Button kind="ghost small" icon="check" onClick={() => { closeSerie(id); toast('Centaine arrêtée'); }} data-testid="serie-close">Arrêter cette centaine</Button>}
         {r.done && !r.full && <Button kind="ghost small" icon="repeat" onClick={() => { reopenSerie(id); toast('Centaine reprise'); }}>Reprendre</Button>}

@@ -1,7 +1,8 @@
 // Tournées : on lance (ou ça démarre tout seul à la première porte), un chrono tourne,
 // et tout se calcule : argent, rythme, par personne. Fin automatique après 2 h sans saisie.
 import { signal, computed, effect } from '@preact/signals';
-import { data, setData, memberById } from './store.js';
+import { data, setData, memberById, setCrew, demo } from './store.js';
+import { apportion } from './teams.js';
 import { totals, uid } from './model.js';
 
 const IDLE = 2 * 3600e3; // 2 h sans porte : la tournée est finie
@@ -27,7 +28,9 @@ function visitsOf(s, d = data.value, end = null) {
 
 export const activeSession = computed(() => {
   const d = data.value;
-  const s = [...toursOf(d)].reverse().find((x) => !x.endedAt && mine(x, d));
+  // À deux sur deux téléphones : la tournée du binôme passe avant une tournée seul.
+  const open = toursOf(d).filter((x) => !x.endedAt && mine(x, d));
+  const s = open.sort((a, b) => (b.crew || []).length - (a.crew || []).length || b.startedAt - a.startedAt)[0];
   ensureTick(!!s);
   return s || null;
 });
@@ -87,11 +90,11 @@ export function sessionStats(s, t = now.value) {
   // « Immeuble terminé » n'est pas une porte de plus.
   const doors = new Set(list.filter((v) => !v.closed).map((v) => v.doorId + '|' + (v.unit || ''))).size;
   // Calendriers de chacun pendant la tournée (un don à deux compte pour moitié à chacun).
-  const crewIds = (s.crew || []).length ? s.crew : [...new Set(list.flatMap((v) => v.by || []))];
-  const byPerson = crewIds.map((id) => ({
-    id, name: memberById.value.get(id)?.name || '',
-    calendars: Math.round(list.filter((v) => v.result === 'donne' && (v.by || []).includes(id)).reduce((a, v) => a + (v.calendars ?? 1) / Math.max(1, (v.by || []).length), 0)),
-  })).filter((x) => x.name);
+  // Les parts tombent juste sur le total (25 à deux = 13 + 12).
+  const crewIds = [...new Set([...(s.crew || []), ...list.flatMap((v) => v.by || [])])].filter((id) => memberById.value.get(id));
+  const gifts = list.filter((v) => v.result === 'donne' && !v.closed);
+  const parts = apportion(crewIds.map((id) => gifts.filter((v) => (v.by || []).includes(id)).reduce((a, v) => a + (v.calendars ?? 1) / Math.max(1, (v.by || []).filter((x) => memberById.value.get(x)).length), 0)));
+  const byPerson = crewIds.map((id, i) => ({ id, name: memberById.value.get(id)?.name || '', calendars: parts[i] })).filter((x) => x.name);
   const streets = new Map();
   const byDoor = new Map(d.doors.map((x) => [x.id, x]));
   for (const v of list) {
@@ -134,4 +137,32 @@ effect(() => {
   const fresh = d.visits.slice(seen).filter((v) => Date.now() - v.ts < 120e3 && (v.by || []).includes(d.meId) && v.result);
   seen = n;
   if (fresh.length) queueMicrotask(() => autoStart(fresh[0]));
+});
+
+// À deux, chacun sur son téléphone : quand l'équipier lance la tournée avec moi, mon téléphone
+// se met dans le même binôme. Nos saisies sont alors comptées ensemble (total, centaine, statistiques).
+const joined = new Set();
+effect(() => {
+  const d = data.value;
+  if (demo.value || !d.meId) return;
+  const t = Date.now();
+  const shared = toursOf(d).filter((s) => !s.endedAt && s.by && s.by !== d.meId && (s.crew || []).length > 1 && s.crew.includes(d.meId) && t - s.startedAt < 12 * 3600e3)
+    .sort((a, b) => b.startedAt - a.startedAt)[0];
+  if (!shared || joined.has(shared.id)) return;
+  joined.add(shared.id);
+  const same = (d.crew || []).length === shared.crew.length && shared.crew.every((x) => d.crew.includes(x));
+  queueMicrotask(() => {
+    if (!same) setCrew(shared.crew);
+    // Ma tournée « seul » lancée avant : elle s'arrête (ou disparaît si rien n'y a été saisi).
+    for (const s of toursOf(data.peek())) {
+      if (s.endedAt || s.id === shared.id || s.by !== d.meId || (s.crew || []).length > 1) continue;
+      const mineVisits = data.peek().visits.some((v) => v.ts >= s.startedAt && (v.by || []).includes(d.meId));
+      if (mineVisits) endSession(s.id, Math.max(s.startedAt + 60e3, shared.startedAt));
+      else removeSession(s.id);
+    }
+    if (!same) {
+      const names = shared.crew.filter((x) => x !== d.meId).map((x) => (memberById.peek().get(x)?.name || '').split(' ')[0]).filter(Boolean).join(' & ');
+      import('../ui/ui.jsx').then((m) => m.toast(`Vous tournez avec ${names} : vos calendriers sont comptés ensemble`, { duration: 6000 })).catch(() => {});
+    }
+  });
 });
