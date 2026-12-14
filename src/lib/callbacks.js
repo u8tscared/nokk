@@ -1,6 +1,7 @@
 // QR « Repassez plus tard » : jetons des secteurs, cartes laissées aux portes, demandes reçues.
 import { signal, computed } from '@preact/signals';
 import { data, setData, updateSector, byDoor } from './store.js';
+import { unitKey } from './model.js';
 import { API_BASE } from './api.js';
 
 export const QR_BASE = 'https://nokkapp.fr/r/#';
@@ -47,12 +48,17 @@ export const callbacks = computed(() => {
   const d = data.value;
   const list = d.callbacks || [];
   const cardDoor = new Map();
-  for (const v of d.visits) if (v.card) cardDoor.set(v.sectorId + '#' + v.card, v.doorId);
+  // La carte laissée : à quelle porte (et à quel habitant d'un immeuble) elle correspond.
+  const cardVisit = new Map();
+  for (const v of d.visits) if (v.card) { cardDoor.set(v.sectorId + '#' + v.card, v.doorId); cardVisit.set(v.sectorId + '#' + v.card, v); }
   return list.map((cb) => {
     const doorId = cb.n ? cardDoor.get(cb.sectorId + '#' + cb.n) : null;
     const door = doorId ? d.doors.find((x) => x.id === doorId) : null;
     // Passé à cette porte après la demande : c'est fait.
-    const visited = door && (byDoor.value.get(door.id) || []).some((v) => v.ts > cb.ts && v.result !== 'absent');
+    // Fait quand on est repassé et qu'on a eu une réponse. Dans un immeuble : chez cet habitant-là, pas chez le voisin.
+    const cv = cardVisit.get(cb.sectorId + '#' + cb.n);
+    const who = cv && door && door.flats > 1 ? unitKey(door, cv) : null;
+    const visited = door && (byDoor.value.get(door.id) || []).some((v) => v.ts > cb.ts && v.result !== 'absent' && !v.closed && (!who || unitKey(door, v) === who));
     const done = CB_DONE_STATES.includes(cb.status) || (cb.want === 'oui' && visited);
     return { ...cb, door, done };
   }).sort((a, b) => dayKey(a).localeCompare(dayKey(b)) || a.ts - b.ts);

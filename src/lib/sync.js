@@ -93,6 +93,19 @@ export function applyRemote(items) {
     if (it.x) { if (m.delete(it.i)) n++; continue; }
     const cur = m.get(it.i);
     if (cur && same(cur, it.d)) continue;
+    // Même immeuble modifié sur deux téléphones : les habitants notés ici et pas encore envoyés
+    // ne sont pas perdus, on les ajoute à la version reçue (puis on la renvoie complétée).
+    if (p && it.k === 'doors' && cur && it.d) {
+      const ids = new Set((it.d.residents || []).map((r) => r.id));
+      const extra = (cur.residents || []).filter((r) => !ids.has(r.id));
+      if (extra.length) {
+        const residents = [...(it.d.residents || []), ...extra];
+        m.set(it.i, { ...it.d, residents, flats: Math.max(it.d.flats || 1, residents.length) });
+        mark(it.k, it.i, false);
+        n++;
+        continue;
+      }
+    }
     m.set(it.i, it.d);
     n++;
   }

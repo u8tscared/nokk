@@ -174,7 +174,7 @@ export function removeSector(id) {
     ...d,
     sectors: d.sectors.filter((s) => s.id !== id),
     doors: d.doors.filter((x) => x.sectorId !== id),
-    visits: d.visits.filter((v) => v.sectorId !== id),
+    visits: d.visits.filter((v) => v.sectorId !== id && !d.doors.some((x) => x.id === v.doorId && x.sectorId === id)),
     currentSectorId: d.currentSectorId === id ? null : d.currentSectorId,
   }));
   return () => setData(() => snapshot);
@@ -225,7 +225,7 @@ export function mergeData(incoming) {
   let added = 0;
   setData((d) => {
     const out = { ...d };
-    for (const k of ['members', 'sectors', 'doors', 'visits', 'handovers', 'stock']) {
+    for (const k of ['members', 'sectors', 'doors', 'visits', 'handovers', 'stock', 'sessions', 'callbacks']) {
       const [list, n] = merge(d[k], incoming[k]);
       out[k] = list;
       if (k === 'visits') added = n;

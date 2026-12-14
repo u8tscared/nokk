@@ -10,7 +10,8 @@ import { go, allowed } from '../lib/nav.js';
 import { feel } from '../lib/feedback.js';
 import { settings } from '../lib/store.js';
 import { journalFilter } from './Money.jsx';
-import { SeriesCard } from './Series.jsx';
+import { SeriesCard, openSerie } from './Series.jsx';
+import { mySerie } from '../lib/series.js';
 
 const euro = (c) => formatEuro(c);
 const plural = (n, one, many = one + 's') => `${n} ${n > 1 ? many : one}`;
@@ -41,7 +42,12 @@ export function StatsScreen() {
     ['deja', 'Déjà pris', b.all.deja, 'muted'],
   ];
   const members = b.byMember.filter((m) => m.donne + m.absent + m.refus + m.deja > 0).sort((x, y) => y.given - x.given || y.share - x.share);
+  if (b.unassigned) members.push(b.unassigned);
   const teams = b.byTeam.filter((t) => t.members.length > 1);
+  // Mon binôme : celui de ce soir, sinon celui avec qui j'ai le plus tourné.
+  const crew = (d.crew?.length ? d.crew : [d.meId]).filter(Boolean);
+  const crewKey = [...crew].sort().join('+');
+  const pair = teams.find((t) => t.key === crewKey) || teams.find((t) => t.ids.includes(d.meId)) || null;
   return (
     <div class="page rise" data-testid="stats">
       <div class="page-head">
@@ -55,6 +61,8 @@ export function StatsScreen() {
         <button class="kpi" onClick={() => openJournal('absent')} data-testid="stats-absents"><div class="tiny muted">Absents à revoir</div><div class="big-num">{b.toSee.people}</div><div class="tiny muted">{b.toSee.people === b.toSee.addresses ? 'personnes encore absentes' : `à ${plural(b.toSee.addresses, 'adresse')}`}</div></button>
       </div>
 
+      {pair && <PairCard t={pair} />}
+
       <div class="cols-2">
         <div>
           <SeriesCard />
@@ -62,14 +70,14 @@ export function StatsScreen() {
             <div class="card-title">Calendriers par personne</div>
             <div class="list">
               {members.map((m) => (
-                <div class="row" key={m.id}>
-                  <Avatar m={m} />
+                <div class="row" key={m.id} data-testid={m.orphan ? 'stats-unassigned' : undefined}>
+                  {m.orphan ? <DotIcon icon="user" tone="muted" sm /> : <Avatar m={m} />}
                   <span class="grow"><span class="t">{m.name}</span><span class="s">{plural(m.donne, 'don')} · {plural(m.absent, 'absent')}</span></span>
                   <span class="end right"><b>{plural(m.given, 'cal.', 'cal.')}</b><span class="tiny muted" style={{ display: 'block' }}>{euro(m.share)}</span></span>
                 </div>
               ))}
             </div>
-            <p class="tiny muted">Un don fait à deux compte pour moitié à chacun.</p>
+            <p class="tiny muted">Un don fait à deux compte pour moitié à chacun, et les parts tombent juste sur le total.{b.unassigned ? ' « Non attribué » : passages saisis sans nom, ou par un équipier retiré.' : ''}</p>
           </div>
           {teams.length > 0 && (
             <div class="card" data-testid="stats-teams">
@@ -78,7 +86,7 @@ export function StatsScreen() {
                 {teams.map((t) => (
                   <div class="row" key={t.key}>
                     <span class="avatars">{t.members.map((m) => <Avatar m={m} key={m.id} />)}</span>
-                    <span class="grow"><span class="t">{t.members.map((m) => m.name.split(' ')[0]).join(' & ')}</span><span class="s">{plural(t.donne, 'don')} · {euro(t.amount)}</span></span>
+                    <span class="grow"><span class="t">{t.members.map((m) => m.name.split(' ')[0]).join(' & ')}</span><span class="s">{plural(t.donne, 'don')} · {euro(t.amount)}{t.people.length > 1 ? ' · ' + t.people.map((p) => `${p.name.split(' ')[0]} ${p.given}`).join(' + ') : ''}</span></span>
                     <span class="end"><b>{plural(t.calendars, 'cal.', 'cal.')}</b></span>
                   </div>
                 ))}
@@ -151,6 +159,32 @@ function SectorRow({ s }) {
             </div>
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+// Le binôme en grand : le total à deux, la centaine en cours, et la part de chacun (qui tombe juste).
+function PairCard({ t }) {
+  const r = mySerie.value;
+  const serie = r && r.crew.length === t.ids.length && r.crew.every((x) => t.ids.includes(x)) ? r : null;
+  return (
+    <div class="card pair-card" data-testid="stats-pair">
+      <div class="hrow between">
+        <span class="hrow"><span class="avatars">{t.members.map((m) => <Avatar m={m} key={m.id} />)}</span><span class="card-title">{t.members.map((m) => m.name.split(' ')[0]).join(' & ')}</span></span>
+        <span class="tiny muted">ensemble</span>
+      </div>
+      <div class="hrow between pair-nums">
+        <div><div class="big-num" data-testid="stats-pair-calendars">{t.calendars}</div><div class="tiny muted">calendriers à deux</div></div>
+        <div class="right"><div class="big-num">{euro(t.amount)}</div><div class="tiny muted">{plural(t.count, 'don')}</div></div>
+      </div>
+      {t.people.length > 1 && <div class="small muted" data-testid="stats-pair-people">{t.people.map((p) => `${p.name.split(' ')[0]} ${p.given}`).join(' + ')} = {t.people.reduce((s, p) => s + p.given, 0)}</div>}
+      {serie && (
+        <button class="row pair-serie" onClick={() => { feel('tap'); openSerie(serie.s.id); }} data-testid="stats-pair-serie">
+          <span class="grow"><span class="t">Centaine en cours</span><span class="s">encore {serie.left} · {euro(serie.amount)}</span></span>
+          <span class="end"><b>{serie.calendars}/{serie.size}</b></span>
+          <Icon name="chevR" class="chev" />
+        </button>
       )}
     </div>
   );

@@ -2,7 +2,7 @@
 // Tout est pur (testé). Un habitant : { id, name, floor, unit }.
 //   floor : 0 = rez-de-chaussée, -1 = sous-sol, 1, 2… ; null = étage inconnu.
 //   unit  : porte / boîte si c'est écrit (« B12 », « 2e gauche »), facultatif.
-import { uid } from './model.js';
+import { uid, unitKey } from './model.js';
 
 // ——— Étages ———
 export function parseFloor(input) {
@@ -114,33 +114,44 @@ export function sortResidents(list = []) {
 }
 
 // ——— Où en est chaque habitant ———
-const visitKey = (v) => v.rid || v.unit || '_' + v.id;
 
 /**
  * Pour chaque habitant : sa dernière visite et le nombre de fois où il était absent.
  * state : todo | donne | absent | refus | deja.
+ * Les visites qu'on ne rattache à aucun nom de la liste (anciennes saisies au numéro de logement)
+ * apparaissent quand même, à la fin, marquées `ghost` : l'immeuble montre les mêmes absents que les statistiques.
  */
 export function residentStates(door, list = []) {
   const residents = door?.residents || [];
-  const byRid = new Map();
+  const byKey = new Map();
   for (const v of list) {
     if (v.closed) continue;
-    const r = v.rid ? residents.find((x) => x.id === v.rid) : null;
-    const key = r ? r.id : null;
-    if (!key) continue;
-    if (!byRid.has(key)) byRid.set(key, []);
-    byRid.get(key).push(v);
+    const key = unitKey(door, v);
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(v);
   }
-  return residents.map((r, i) => {
-    const vs = (byRid.get(r.id) || []).slice().sort((a, b) => a.ts - b.ts);
+  const state = (r, i, vs0, ghost) => {
+    const vs = vs0.slice().sort((a, b) => a.ts - b.ts);
     const last = vs[vs.length - 1];
     return {
-      r, i, label: residentLabel(r, i), visits: vs, last,
+      r, i, label: residentLabel(r, i), visits: vs, last, ghost: ghost || undefined,
       state: last ? last.result : 'todo',
       absences: vs.filter((v) => v.result === 'absent').length,
       amount: vs.reduce((s, v) => s + (v.result === 'donne' ? v.amount || 0 : 0), 0),
     };
-  });
+  };
+  const out = residents.map((r, i) => state(r, i, byKey.get(r.id) || []));
+  // Seulement quand la liste des boîtes existe : sinon chaque logement est saisi au fil de l'eau.
+  if (residents.length) {
+    const ids = new Set(residents.map((r) => r.id));
+    for (const [key, vs] of byKey) {
+      if (ids.has(key)) continue;
+      const lastNamed = [...vs].reverse().find((v) => v.name || v.unit) || vs[vs.length - 1];
+      const r = { id: key, name: lastNamed.name || '', floor: null, unit: lastNamed.unit && lastNamed.unit !== lastNamed.name ? lastNamed.unit : undefined };
+      out.push(state(r, out.length, vs, true));
+    }
+  }
+  return out;
 }
 
 export const isOpen = (s) => s === 'todo' || s === 'absent';

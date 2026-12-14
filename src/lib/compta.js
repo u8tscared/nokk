@@ -1,5 +1,6 @@
 // Comptabilité : tout se recalcule à partir du journal des passages (une seule source de vérité).
 import { totals, groupBy, sectorStats, indexVisits } from './model.js';
+import { teamResolver, apportion } from './teams.js';
 
 export function handedIds(handovers) {
   const s = new Set();
@@ -17,47 +18,70 @@ export function pocket(d, memberId) {
   return { visits: filtered, ...totals(filtered) };
 }
 
-// Ce que chacun a fait sur une liste de passages : un don fait à deux compte pour moitié à chacun
-// (parts exactes additionnées, arrondies une seule fois).
+// Ce que chacun a fait sur une liste de passages : un don fait à deux compte pour moitié à chacun.
+// Les parts sont arrondies pour que leur somme tombe juste sur le total (25 calendriers à deux = 13 + 12).
+// Un passage saisi sans nom (ou par un équipier retiré) reste visible dans « Non attribué ».
 export function peopleOf(d, visits) {
-  return d.members.map((m) => {
+  const known = new Set(d.members.map((m) => m.id));
+  const part = (v) => 1 / Math.max(1, (v.by || []).filter((x) => known.has(x)).length);
+  const rows = d.members.map((m) => {
     const vs = visits.filter((v) => (v.by || []).includes(m.id));
     if (!vs.length) return null;
     const gifts = vs.filter((v) => v.result === 'donne' && !v.closed);
-    const part = (v) => 1 / Math.max(1, (v.by || []).length);
     return {
-      id: m.id, name: m.name, color: m.color, ...totals(vs),
-      share: Math.round(gifts.reduce((s, v) => s + (v.amount || 0) * part(v), 0)),
-      given: Math.round(gifts.reduce((s, v) => s + (v.calendars ?? 1) * part(v), 0)),
+      id: m.id, name: m.name, color: m.color, role: m.role, ...totals(vs), visits: vs,
+      exactShare: gifts.reduce((s, v) => s + (v.amount || 0) * part(v), 0),
+      exactGiven: gifts.reduce((s, v) => s + (v.calendars ?? 1) * part(v), 0),
     };
-  }).filter(Boolean).sort((a, b) => b.given - a.given || b.share - a.share);
+  }).filter(Boolean);
+  const orphans = visits.filter((v) => !v.closed && !(v.by || []).some((x) => known.has(x)));
+  if (orphans.length) {
+    const gifts = orphans.filter((v) => v.result === 'donne');
+    rows.push({
+      id: '_none', name: 'Non attribué', orphan: true, ...totals(orphans), visits: orphans,
+      exactShare: gifts.reduce((s, v) => s + (v.amount || 0), 0),
+      exactGiven: gifts.reduce((s, v) => s + (v.calendars ?? 1), 0),
+    });
+  }
+  const shares = apportion(rows.map((r) => r.exactShare));
+  const given = apportion(rows.map((r) => r.exactGiven));
+  rows.forEach((r, i) => { r.share = shares[i]; r.given = given[i]; delete r.exactShare; delete r.exactGiven; });
+  return rows.sort((a, b) => (a.orphan - b.orphan) || b.given - a.given || b.share - a.share);
+}
+
+// Par équipe (seul ou en binôme) : un passage noté seul pendant une tournée à deux compte pour le binôme.
+export function teamsOf(d, visits = d.visits) {
+  const teamOf = teamResolver(d);
+  const memberName = new Map(d.members.map((m) => [m.id, m]));
+  return [...groupBy(visits.filter((v) => !v.closed && (v.by || []).length), (v) => teamOf(v).join('+')).entries()]
+    .map(([key, vs]) => {
+      const members = key.split('+').map((id) => memberName.get(id)).filter(Boolean);
+      return { key, ids: key.split('+'), members, ...totals(vs), people: members.length > 1 ? peopleOf(d, vs).filter((p) => !p.orphan) : [] };
+    })
+    .filter((x) => x.members.length)
+    .sort((a, b) => b.calendars - a.calendars || b.amount - a.amount);
 }
 
 export function breakdown(d) {
   const all = totals(d.visits);
+  // Un passage appartient au secteur de sa porte (même si la porte a changé de secteur depuis).
+  const doorSector = new Map(d.doors.map((x) => [x.id, x.sectorId]));
+  const sectorOf = (v) => doorSector.get(v.doorId) ?? v.sectorId;
   const bySector = d.sectors.map((s) => {
-    const vs = d.visits.filter((v) => v.sectorId === s.id);
+    const vs = d.visits.filter((v) => sectorOf(v) === s.id);
     const doors = d.doors.filter((x) => x.sectorId === s.id);
     const st = sectorStats(doors, indexVisits(vs));
     return { id: s.id, name: s.name, area: s.area, doors: doors.length, toSee: st.absents, people: peopleOf(d, vs), ...totals(vs) };
   });
-  // Par équipier : un don fait à deux compte pour chacun (part égale pour le montant).
+  // Par équipier : un don fait à deux compte pour moitié à chacun, et la somme tombe juste.
+  const people = peopleOf(d, d.visits);
   const byMember = d.members.map((m) => {
-    const vs = d.visits.filter((v) => (v.by || []).includes(m.id));
-    const t = totals(vs);
-    const gifts = vs.filter((v) => v.result === 'donne');
-    // Part de chacun : on additionne les parts exactes, puis on arrondit une seule fois (1 calendrier à deux = ½ chacun).
-    const share = Math.round(gifts.reduce((s, v) => s + (v.amount || 0) / Math.max(1, (v.by || []).length), 0));
+    const p = people.find((x) => x.id === m.id) || { ...totals([]), share: 0, given: 0 };
     const stockIn = d.stock.filter((x) => x.memberId === m.id).reduce((s, x) => s + x.qty, 0);
-    const given = Math.round(gifts.reduce((s, v) => s + (v.calendars ?? 1) / Math.max(1, (v.by || []).length), 0));
-    return { id: m.id, name: m.name, role: m.role, color: m.color, ...t, share, given, stockIn, calendarsLeft: Math.max(0, stockIn - given) };
+    return { id: m.id, name: m.name, role: m.role, color: m.color, ...totals(p.visits || []), share: p.share, given: p.given, stockIn, calendarsLeft: Math.max(0, stockIn - p.given) };
   });
-  // Par équipe (seul ou en binôme, tel que saisi à la porte) : les calendriers de l'équipe, sans partage.
-  const memberName = new Map(d.members.map((m) => [m.id, m]));
-  const byTeam = [...groupBy(d.visits.filter((v) => (v.by || []).length), (v) => [...v.by].sort().join('+')).entries()]
-    .map(([key, vs]) => ({ key, members: key.split('+').map((id) => memberName.get(id)).filter(Boolean), ...totals(vs) }))
-    .filter((x) => x.members.length)
-    .sort((a, b) => b.calendars - a.calendars || b.amount - a.amount);
+  const unassigned = people.find((x) => x.orphan) || null;
+  const byTeam = teamsOf(d);
   // Absents encore à revoir, comptés comme sur la carte (une personne par logement).
   const st = sectorStats(d.doors, indexVisits(d.visits));
   const toSee = { people: st.absents, addresses: st.repasse };
@@ -85,7 +109,7 @@ export function breakdown(d) {
   const stockTotal = d.org?.stock || 0;
   const stockOut = d.stock.reduce((s, x) => s + x.qty, 0);
   const perCalendar = all.calendars ? Math.round(all.amount / all.calendars) : 0;
-  return { all, bySector, byMember, byTeam, toSee, perCalendar, days, handedCount: handed.size, handedAmount, cashHanded, cashExpected, diffs, vsLastYear, stockTotal, stockOut };
+  return { all, bySector, byMember, byTeam, unassigned, toSee, perCalendar, days, handedCount: handed.size, handedAmount, cashHanded, cashExpected, diffs, vsLastYear, stockTotal, stockOut };
 }
 
 export function chequeList(d, visits = d.visits) {
