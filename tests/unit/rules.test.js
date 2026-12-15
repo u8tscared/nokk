@@ -48,7 +48,12 @@ describe('règles de la tournée', () => {
   it('immeuble : le nombre de logements de la carte ne le ferme pas tout seul', () => {
     const b = { id: 'b', flats: 2 };
     const two = [{ id: 'a', result: 'donne', amount: 500, unit: '1', ts: 1 }, { id: 'c', result: 'refus', unit: '2', ts: 2 }];
-    expect(doorState(b, two).state).toBe('partiel');
+    // Pendant qu'on y est (dernière saisie il y a 5 min) : pas fermé.
+    expect(doorState(b, two, 2 + 5 * 60e3).state).toBe('partiel');
+    // Quitté depuis plus de 20 min, tout le monde vu : fait (c'est ce que montrent le journal et les stats).
+    expect(doorState(b, two, 2 + 25 * 60e3).state).toBe('donne');
+    // Moins de logements vus que connus : reste « commencé ».
+    expect(doorState({ id: 'b', flats: 5 }, two, 2 + 25 * 60e3).state).toBe('partiel');
     expect(doorState(b, [...two, { id: 'f', result: 'absent', closed: true, unit: 'Fin', ts: 3 }]).closed).toBe(true);
   });
   it('totaux et caisse au centime près', () => {
