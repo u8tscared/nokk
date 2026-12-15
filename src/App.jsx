@@ -14,7 +14,7 @@ import { Login, Onboarding, WhoAmI, SaveGate } from './screens/Welcome.jsx';
 import { TeamChoice, AccountBusy, AccountFailed } from './screens/Account.jsx';
 import { AdminScreen, canAdmin } from './screens/Admin.jsx';
 import { Coach } from './screens/Start.jsx';
-import { InstallNudge, noteInstalled } from './screens/Install.jsx';
+import { InstallNudge, noteInstalled, remindInstall } from './screens/Install.jsx';
 import { maybeWelcome } from './screens/Parcours.jsx';
 import { account, accountStep, firstLoad } from './lib/account.js';
 import { authUser } from './lib/auth.js';
@@ -134,7 +134,7 @@ export function App() {
   const gate = !demo.value && accountGate(d, creating, setCreating, later, setLater);
   const inApp = !gate && (demo.value || !!m);
   // Premier passage dans l'appli : la formation sur mesure ; première ouverture depuis l'écran d'accueil : bravo.
-  useEffect(() => { if (inApp) { noteInstalled(); maybeWelcome(); } }, [inApp, m?.id]);
+  useEffect(() => { if (inApp) { noteInstalled(); maybeWelcome(); remindInstall(); } }, [inApp, m?.id]);
   if (gate) return (<>{gate}<SheetHost /><Toasts /></>);
   if (!demo.value && !m) return (<><WhoAmI /><Toasts /></>);
 

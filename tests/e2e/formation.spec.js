@@ -7,6 +7,14 @@ const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebK
 const SAMSUNG = 'Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0.0.0 Mobile Safari/537.36';
 const block = (page) => page.route(/tiles\.openfreemap\.org|fonts\.(googleapis|gstatic)\.com|data\.geopf\.fr|overpass/, (r) => r.abort());
 
+// Revenir sur le site (équipe locale : on passe l'écran « Mettez vos tournées à l'abri »).
+async function revisit(page) {
+  await page.reload();
+  const later = page.getByTestId('later');
+  await later.or(page.locator('.app')).first().waitFor();
+  if (await later.isVisible()) await later.click();
+}
+
 async function createTeam(page) {
   await page.goto('/#carte');
   await page.getByTestId('no-account').click();
@@ -110,6 +118,47 @@ test.describe('sur iPhone', () => {
     expect(await page.evaluate(() => window.__nokk.store.data.value.visits.length)).toBe(0);
     expect(await page.evaluate(() => window.__nokk.store.settings.value.simple)).toBe(false);
     expect(errors).toEqual([]);
+  });
+
+  test('le guide revient à chaque visite tant que Nokk n\'est pas sur l\'écran d\'accueil', async ({ page }) => {
+    test.skip(test.info().project.name !== 'telephone', 'au téléphone');
+    await block(page);
+    await createTeam(page);
+    await page.getByTestId('intro').getByTestId('intro-skip').click();
+    const reminder = page.getByTestId('install-reminder');
+    // Retour sur le site : le guide s'ouvre tout seul, adapté au téléphone.
+    await revisit(page);
+    await expect(reminder).toBeVisible();
+    await expect(reminder).toContainText('toujours pas sur votre écran d\'accueil');
+    await expect(reminder.getByTestId('install-guide')).toHaveAttribute('data-chrome', 'safari26');
+    await shot(page, 'r1-rappel');
+    await reminder.getByTestId('install-reminder-later').click();
+    await expect(reminder).toHaveCount(0);
+    // Une seule fois par visite : en naviguant, il ne revient pas.
+    await page.evaluate(() => window.__nokk.nav.go('reglages'));
+    await page.waitForTimeout(2500);
+    await expect(reminder).toHaveCount(0);
+    await expect(page.getByTestId('install-nudge')).toBeVisible();
+    // Nouvelle visite : il revient.
+    await revisit(page);
+    await expect(reminder).toBeVisible();
+    await reminder.getByTestId('install-done').click();
+    // « C'est fait » mais revenu par Safari : on rappelle d'ouvrir l'icône.
+    await revisit(page);
+    await expect(reminder).toContainText('Ouvrez Nokk depuis son icône');
+    await shot(page, 'r2-rappel-icone');
+  });
+
+  test('pas de rappel une fois ouverte depuis l\'écran d\'accueil', async ({ page }) => {
+    test.skip(test.info().project.name !== 'telephone', 'au téléphone');
+    await block(page);
+    await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
+    await createTeam(page);
+    await page.getByTestId('intro').getByTestId('intro-skip').click();
+    await revisit(page);
+    await page.waitForTimeout(3000);
+    await expect(page.getByTestId('install-reminder')).toHaveCount(0);
+    await expect(page.getByTestId('install-nudge')).toHaveCount(0);
   });
 
   test('rappel d\'installation et guide depuis la connexion', async ({ page }) => {
