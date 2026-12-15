@@ -47,7 +47,9 @@ function stamp(kind = 'ok') {
 // Immeubles où l'on a choisi « Continuer sans photo » : on ne redemande pas pendant la tournée.
 const noPhoto = new Set();
 // En arrivant dans un immeuble sans liste de boîtes, on propose d'abord la photo.
-const entryStep = (d) => (d && d.flats > 1 && !d.residentsSet && !noPhoto.has(d.id) ? 'photo' : 'ask');
+// La photo des boîtes n'est proposée d'entrée que dans un immeuble où l'on n'a encore rien saisi :
+// sinon on ouvre directement sur ce qui a été fait (qui a donné, qui est absent).
+const entryStep = (d) => (d && d.flats > 1 && !d.residentsSet && !noPhoto.has(d.id) && !(byDoor.peek().get(d.id) || []).some((v) => !v.closed) ? 'photo' : 'ask');
 
 export function DoorSheet({ doorId: initialId, close, start }) {
   const [doorId, setDoorId] = useState(initialId);
@@ -384,7 +386,7 @@ export function DoorSheet({ doorId: initialId, close, start }) {
             <button class="outcome tone-bad" onClick={() => record('refus')}><Icon name="refus" />Non merci</button>
             <button class="outcome tone-muted" onClick={() => record('deja')}><Icon name="deja" />Déjà pris</button>
           </div>
-          {isBuilding && !naming && (listMode || (repasse && rstates.some((x) => x.state === 'absent'))) && (
+          {isBuilding && !naming && (listMode || rstates.some((x) => x.state !== 'todo')) && (
             <ResidentsPanel door={door} states={rstates} sel={sel} onPick={(x) => { pickResident(x); setFloorOpen(false); }} onNew={() => { feel('tap'); pickResident(null); setFloorOpen(listMode); if (listMode) setTimeout(() => document.getElementById('aname')?.focus(), 60); }} />
           )}
           {isBuilding && !naming && !listMode && <MailboxCta door={door} />}

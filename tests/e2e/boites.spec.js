@@ -83,7 +83,9 @@ test('photo des boîtes : noms et étages pré-remplis, corrigés à la main, pu
   await page.keyboard.press('Escape');
   await page.evaluate((id) => window.__nokk.openDoor(id), id);
   await expect(sheet.getByTestId('building-left')).toContainText('2 absents');
-  await expect(sheet.getByTestId('residents').getByTestId('res-chip')).toHaveCount(2);
+  // Tout le monde par défaut : qui a donné, qui est absent (le compteur « Reste » dit 2).
+  await expect(sheet.getByTestId('residents').getByTestId('res-chip')).toHaveCount(5);
+  await expect(sheet.getByTestId('residents')).toContainText('Reste 2');
   await expect(sheet.getByTestId('ask-name')).toHaveValue('Dupont Jean');
   await expect(sheet.getByTestId('now-last')).toContainText('Absent');
   if (info.project.name === 'telephone') {
@@ -99,6 +101,8 @@ test('photo des boîtes : noms et étages pré-remplis, corrigés à la main, pu
   // Récap de l'immeuble : ce qui reste, étage par étage.
   await sheet.getByTestId('open-recap').click();
   const recap = page.getByTestId('recap');
+  await expect(recap.getByTestId('recap-row')).toHaveCount(5);
+  await recap.getByRole('button', { name: /^Reste à voir/ }).click();
   await expect(recap.getByTestId('recap-row')).toHaveCount(2);
   await expect(recap).toContainText('absent 2 fois');
   await expect(recap).toContainText('3e étage');
@@ -170,5 +174,39 @@ test('mode repasse : un toucher sur la carte, Nokk n\'emmène que chez les absen
   await page.keyboard.press('Escape');
   await sw.getByTestId('mode-tournee').click();
   await expect(next).toContainText('Porte suivante');
+  expect(errors).toEqual([]);
+});
+
+test('immeuble déjà fait : la fiche ouvre sur tout le monde (pas sur la photo), récap avec tous les noms', async ({ page }) => {
+  const errors = await startDemo(page);
+  const id = await page.evaluate(() => {
+    const d = window.__nokk.store.data.value;
+    return d.doors.find((x) => x.sectorId === d.currentSectorId && x.flats > 1 && !d.visits.some((v) => v.doorId === x.id)).id;
+  });
+  // Trois logements vus avant la liste des boîtes (dont un ancien passage au seul n° de logement), il y a 2 h.
+  const flats = await page.evaluate((id) => {
+    const s = window.__nokk.store;
+    const door = s.doorById.value.get(id);
+    const t = Date.now() - 2 * 3600e3;
+    const base = { doorId: id, sectorId: door.sectorId, by: [s.data.value.meId] };
+    s.setData((d) => ({
+      ...d,
+      doors: d.doors.map((x) => (x.id === id ? { ...x, flats: 3, residents: [{ id: 'ra', name: 'Durand', floor: 0 }, { id: 'rb', name: '', floor: 1, unit: '2' }] } : x)),
+      visits: [...d.visits,
+        { ...base, id: 'w1', ts: t, result: 'donne', amount: 1000, method: 'especes', calendars: 1, rid: 'ra', unit: 'Durand', name: 'Durand' },
+        { ...base, id: 'w2', ts: t + 60e3, result: 'absent', rid: 'rb', unit: '2' },
+        { ...base, id: 'w3', ts: t + 120e3, result: 'refus', unit: '3' }],
+    }));
+    return 3;
+  }, id);
+  await page.evaluate((id) => window.__nokk.openDoor(id), id);
+  const sheet = page.locator('.door-sheet');
+  await expect(sheet.getByTestId('photo-first')).toHaveCount(0);
+  await expect(sheet.getByTestId('residents')).toBeVisible();
+  await expect(sheet.getByTestId('res-chip')).toHaveCount(flats);
+  await expect(sheet.getByTestId('residents')).toContainText('Durand');
+  await sheet.getByTestId('res-recap').click();
+  await expect(page.getByTestId('recap-row')).toHaveCount(flats);
+  await expect(page.getByTestId('recap')).toContainText('Durand');
   expect(errors).toEqual([]);
 });

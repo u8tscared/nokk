@@ -141,8 +141,9 @@ export function residentStates(door, list = []) {
     };
   };
   const out = residents.map((r, i) => state(r, i, byKey.get(r.id) || []));
-  // Seulement quand la liste des boîtes existe : sinon chaque logement est saisi au fil de l'eau.
-  if (residents.length) {
+  // Tous les logements vus apparaissent, même saisis avant la liste des boîtes (au n° de logement) :
+  // l'immeuble et le récap montrent les mêmes passages que le journal.
+  {
     const ids = new Set(residents.map((r) => r.id));
     for (const [key, vs] of byKey) {
       if (ids.has(key)) continue;

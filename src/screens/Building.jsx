@@ -75,8 +75,8 @@ export function BuildingHead({ door, list, states }) {
 
 // ——— La liste des boîtes, étage par étage ———
 export function ResidentsPanel({ door, states, sel, onPick, onNew }) {
-  const anyDone = states.some((s) => s.state !== 'todo');
-  const [mode, setMode] = useState(anyDone ? 'left' : 'all');
+  // Tout le monde par défaut : on voit qui a donné, qui est absent, qui reste.
+  const [mode, setMode] = useState('all');
   const floors = byFloor(states);
   const left = states.filter((s) => isOpen(s.state)).length;
   const shown = floors.map((g) => ({ ...g, items: mode === 'left' ? g.items.filter((s) => isOpen(s.state)) : g.items }));
@@ -106,6 +106,7 @@ export function ResidentsPanel({ door, states, sel, onPick, onNew }) {
       <div class="res-tools">
         <button type="button" class="link-btn" onClick={onNew} data-testid="res-new"><Icon name="plus" size={18} /> Pas dans la liste</button>
         <button type="button" class="link-btn" onClick={() => openResidents(door)} data-testid="res-edit"><Icon name="pencil" size={18} /> Noms et étages</button>
+        <button type="button" class="link-btn" onClick={() => openRecap(door)} data-testid="res-recap"><Icon name="list" size={18} /> Récap</button>
       </div>
     </div>
   );
@@ -306,13 +307,12 @@ function BuildingRecap({ doorId, close }) {
   const door = data.value.doors.find((d) => d.id === doorId);
   const list = byDoor.value.get(doorId) || [];
   const states = door ? residentStates(door, list) : [];
-  const [mode, setMode] = useState(states.some((s) => s.state !== 'todo') ? 'left' : 'all');
+  const [mode, setMode] = useState('all');
   if (!door) return null;
   const floors = byFloor(states);
   const left = states.filter((s) => isOpen(s.state)).length;
   const amount = list.reduce((a, v) => a + (v.result === 'donne' ? v.amount || 0 : 0), 0);
   const gifts = list.filter((v) => v.result === 'donne').length;
-  const other = list.filter((v) => !v.closed && !v.rid);
   async function share() {
     const text = recapText(door, states, { onlyOpen: mode === 'left' });
     feel('tap');
@@ -359,7 +359,6 @@ function BuildingRecap({ doorId, close }) {
           })}
         </>
       )}
-      {other.length > 0 && <p class="tiny muted">{other.length} passage{other.length > 1 ? 's' : ''} saisi{other.length > 1 ? 's' : ''} sans nom dans la liste (journal).</p>}
       <div class="sticky-action hrow">
         <Button kind="soft" icon="pencil" onClick={() => openResidents(door)}>Noms et étages</Button>
         <Button kind="grow" icon="share" class="grow" onClick={share} data-testid="recap-share">Partager</Button>

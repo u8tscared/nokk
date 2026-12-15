@@ -45,7 +45,10 @@ export function indexVisits(visits) {
  *  - absent : à repasser (avec le nombre de passages)
  *  - partiel : immeuble commencé
  */
-export function doorState(door, list = []) {
+// Immeuble quitté depuis ce temps sans nouvelle saisie : on considère qu'on en a fait le tour.
+export const BUILDING_LEFT = 20 * 60e3;
+
+export function doorState(door, list = [], now = Date.now()) {
   if (!list.length) return { state: 'todo', passes: 0, amount: 0 };
   const amount = list.reduce((s, v) => s + (v.result === 'donne' ? v.amount || 0 : 0), 0);
   if (door.flats > 1) {
@@ -53,9 +56,14 @@ export function doorState(door, list = []) {
     const done = us.filter((v) => v.result !== 'absent').length;
     const absents = us.length - done;
     const total = flatsOf(door);
-    // Fini quand on le dit (« Immeuble terminé »), ou quand le nombre de logements a été confirmé à la main.
-    // Le nombre venu de la carte (IGN) est souvent trop bas : il ne ferme jamais l'immeuble tout seul.
-    if (list.some((v) => v.closed) || (door.flatsSet && done >= total)) return { state: 'donne', passes: list.length, amount, units: done, absents, closed: true };
+    const seen = done + absents; // tout le monde vu (les absents restent à repasser)
+    const last = Math.max(...list.map((v) => v.ts || 0));
+    // Fait quand on le dit (« Immeuble terminé »), quand le nombre de logements confirmé à la main est atteint,
+    // ou quand on a quitté l'immeuble (plus rien depuis 20 min) après avoir vu au moins le nombre de logements connu.
+    // Pendant qu'on y est, le nombre venu de la carte (IGN), souvent trop bas, ne ferme jamais l'immeuble.
+    if (list.some((v) => v.closed) || (door.flatsSet && done >= total) || (seen >= total && now - last > BUILDING_LEFT)) {
+      return { state: 'donne', passes: list.length, amount, units: done, absents, closed: true };
+    }
     return { state: 'partiel', passes: list.length, amount, units: done, absents };
   }
   const last = list[list.length - 1];
